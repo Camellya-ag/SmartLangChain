@@ -14,6 +14,7 @@ from ._http import json_post_request, raise_http_error
 from .core import Runnable
 from .exceptions import APIConnectionError
 from .messages import Message
+from .model_options import ChatGenerationOptions
 from .tools import ToolRegistry
 
 
@@ -67,16 +68,20 @@ class ToolCallingModel(ABC):
 class OpenAICompatibleToolModel(ToolCallingModel):
     """Chat-completions tool adapter. Does not execute tools itself."""
 
-    def __init__(self, model: str, api_key: str, base_url: str, *, timeout: float = 30):
+    def __init__(self, model: str, api_key: str, base_url: str, *, timeout: float = 30,
+                 options: ChatGenerationOptions | None = None):
         if not all(isinstance(value, str) and value.strip() for value in (model, api_key, base_url)):
             raise ValueError("model, api_key and base_url must be nonempty strings")
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout < float("inf"):
             raise ValueError("timeout must be a positive finite number")
+        if options is not None and not isinstance(options, ChatGenerationOptions):
+            raise TypeError("options must be ChatGenerationOptions or None")
         self.model, self.api_key = model, api_key
         self.url, self.timeout = base_url.rstrip("/") + "/chat/completions", timeout
+        self.options = options if options is not None else ChatGenerationOptions()
 
     def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
-        payload = {"model": self.model, "messages": messages}
+        payload = {"model": self.model, **self.options.to_payload(), "messages": messages}
         if tools:
             payload["tools"] = tools
         request = json_post_request(self.url, json.dumps(payload).encode("utf-8"), self.api_key)

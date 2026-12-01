@@ -430,6 +430,21 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 普通聊天模型在服务明确返回截断、过滤或工具调用等非正常文本结束原因时抛出 `ModelResponseError`，不会将部分内容当成完整回答保存到会话记忆；`reason` 属性可用于区分已识别原因。为兼容部分服务，若非流式响应省略结束原因，仍会接受其文本，因此无法确认这类响应是否完整。工具调用应使用 `OpenAICompatibleToolModel`。
 
+聊天模型和工具模型可共享生成配置：
+
+```python
+import os
+from smartlangchain import ChatGenerationOptions, OpenAICompatibleChatModel
+
+options = ChatGenerationOptions(temperature=0.2, max_completion_tokens=512)
+model = OpenAICompatibleChatModel(
+    model=os.environ["SMARTLANGCHAIN_MODEL"], api_key=os.environ["SMARTLANGCHAIN_API_KEY"],
+    base_url=os.environ["SMARTLANGCHAIN_BASE_URL"], options=options,
+)
+```
+
+支持可选的 `temperature`、`top_p`、`max_completion_tokens` 或旧版 `max_tokens`；两种 token 上限不能同时设置。未配置的参数不会发送，交由服务端决定；相同配置也适用于流式和工具模型调用。具体模型和服务商可能不支持某些参数，需按其接口要求设置。若输出因上限截断，会按前述规则报告不完整响应。
+
 ## 开发和贡献
 
 欢迎通过 Issue 讨论设计或提交 Pull Request。请先运行上述测试，补充必要测试并保持示例和文档一致。具体许可见 [LICENSE](LICENSE)。

@@ -14,6 +14,7 @@ from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, A
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
+from .model_options import ChatGenerationOptions
 from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
@@ -36,4 +37,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry",
            "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError",
-           "ModelResponseError"]
+           "ModelResponseError", "ChatGenerationOptions"]

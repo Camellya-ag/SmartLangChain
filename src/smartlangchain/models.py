@@ -7,6 +7,7 @@ from ._http import json_post_request, raise_http_error
 from .core import Runnable
 from .exceptions import APIConnectionError, ModelResponseError
 from .messages import Message, normalize_messages
+from .model_options import ChatGenerationOptions
 
 
 class FakeChatModel(Runnable):
@@ -20,18 +21,22 @@ class FakeChatModel(Runnable):
 
 class OpenAICompatibleChatModel(Runnable):
     """Call a compatible chat-completions endpoint. Credentials are never logged."""
-    def __init__(self, model: str, api_key: str, base_url: str, timeout: float = 30):
-        if not model or not api_key or not base_url:
-            raise ValueError("model, api_key and base_url are required")
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
+    def __init__(self, model: str, api_key: str, base_url: str, timeout: float = 30, *,
+                 options: ChatGenerationOptions | None = None):
+        if not all(isinstance(value, str) and value.strip() for value in (model, api_key, base_url)):
+            raise ValueError("model, api_key and base_url must be nonempty strings")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 0 < timeout < float("inf"):
+            raise ValueError("timeout must be a positive finite number")
+        if options is not None and not isinstance(options, ChatGenerationOptions):
+            raise TypeError("options must be ChatGenerationOptions or None")
         self.model, self.api_key = model, api_key
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.timeout = timeout
+        self.options = options if options is not None else ChatGenerationOptions()
 
     def invoke(self, value: str | list[Message]) -> str:
         messages = normalize_messages(value)
-        data = json.dumps({"model": self.model, "messages": [
+        data = json.dumps({"model": self.model, **self.options.to_payload(), "messages": [
             {"role": message.role, "content": message.content} for message in messages
         ]}).encode("utf-8")
         request = json_post_request(self.url, data, self.api_key)
@@ -69,7 +74,7 @@ class OpenAICompatibleChatModel(Runnable):
     def stream(self, value: str | list[Message]) -> Iterator[str]:
         """Yield text chunks from a Chat Completions SSE response."""
         messages = normalize_messages(value)
-        data = json.dumps({"model": self.model, "stream": True, "messages": [
+        data = json.dumps({"model": self.model, **self.options.to_payload(), "stream": True, "messages": [
             {"role": message.role, "content": message.content} for message in messages
         ]}).encode("utf-8")
         request = json_post_request(self.url, data, self.api_key, stream=True)
