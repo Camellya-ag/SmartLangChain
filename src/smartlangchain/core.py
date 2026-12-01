@@ -1,7 +1,7 @@
 """Composable synchronous and asynchronous execution primitives."""
 from abc import ABC, abstractmethod
 import asyncio
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 import inspect
 from typing import Any
 
@@ -16,6 +16,28 @@ class Runnable(ABC):
 
     def batch(self, values: list[Any]) -> list[Any]:
         return [self.invoke(value) for value in values]
+
+    def stream(self, value: Any) -> Iterator[Any]:
+        """Fallback for non-streaming components: return the complete result once."""
+        yield self.invoke(value)
+
+    def transform(self, chunks: Iterator[Any]) -> Iterator[Any]:
+        """Buffer input by default; components can override for incremental transforms."""
+        try:
+            sentinel = object()
+            first = next(chunks, sentinel)
+            if first is sentinel:
+                return
+            remaining = list(chunks)
+            if remaining:
+                if not isinstance(first, str) or not all(isinstance(chunk, str) for chunk in remaining):
+                    raise TypeError("Default stream transform can only combine multiple string chunks")
+                first = "".join([first, *remaining])
+            yield from self.stream(first)
+        finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
 
     async def ainvoke(self, value: Any) -> Any:
         """Run a synchronous implementation in a worker thread by default."""
@@ -92,6 +114,12 @@ class Chain(Runnable):
         for step in self.steps:
             value = step.invoke(value)
         return value
+
+    def stream(self, value: Any) -> Iterator[Any]:
+        chunks = self.steps[0].stream(value)
+        for step in self.steps[1:]:
+            chunks = step.transform(chunks)
+        yield from chunks
 
     async def ainvoke(self, value: Any) -> Any:
         for step in self.steps:

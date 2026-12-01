@@ -20,3 +20,4 @@ jobs:
       - run: python examples/local_documents.py
       - run: python examples/async_chain.py
       - run: python examples/tool_agent.py
+      - run: python examples/streaming.py

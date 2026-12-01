@@ -4,7 +4,7 @@
 
 ## 已实现的组件
 
-- **Runnable / Chain**：统一同步及异步调用、顺序组合 `|`、批量调用和命名分支。
+- **Runnable / Chain**：统一同步、异步和流式调用、顺序组合 `|`、批量调用和命名分支。
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
@@ -15,7 +15,7 @@
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 
-这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
+这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式工具调用或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
 ## 安装与快速开始
 
@@ -32,6 +32,7 @@ python examples/vector_rag.py
 python examples/local_documents.py
 python examples/async_chain.py
 python examples/tool_agent.py
+python examples/streaming.py
 python -m unittest discover -s tests -v
 ```
 
@@ -62,6 +63,21 @@ asyncio.run(main())
 ```
 
 默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用。
+
+兼容 Chat Completions 的模型可通过同步流式接口逐段输出：
+
+```python
+from contextlib import closing
+from smartlangchain import OpenAICompatibleChatModel, PromptTemplate, StringOutputParser
+
+model = OpenAICompatibleChatModel(model="your-model", api_key="your-key", base_url="https://your-provider.example/v1")
+chain = PromptTemplate("介绍{topic}") | model | StringOutputParser()
+with closing(chain.stream({"topic": "流式输出"})) as chunks:
+    for chunk in chunks:
+        print(chunk, end="", flush=True)
+```
+
+请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；因此 JSON 解析器、记忆包装器和 Agent 不会提供逐块输出或自动保存流式记忆。当前没有异步流、流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
@@ -235,4 +251,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索流式执行、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
+项目将逐步探索异步流式执行、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
