@@ -66,23 +66,35 @@ class InMemoryRetriever(Runnable):
         """Replace one source after validating and indexing its complete new batch."""
         if not isinstance(source, str) or not source.strip():
             raise ValueError("source must be a nonempty string")
-        if not isinstance(documents, list) or not documents:
-            raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
-        snapshots, vectors = self._prepare_documents(documents)
-        if any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source for doc in snapshots):
-            raise ValueError("every document must have metadata source matching the requested source")
+        return self.replace_sources({source: documents})[source]
+
+    def replace_sources(self, replacements: Mapping[str, list[Document]]) -> dict[str, int]:
+        """Prepare every replacement before modifying this retriever's index."""
+        if not isinstance(replacements, Mapping):
+            raise TypeError("replacements must be a mapping of sources to document lists")
+        batches = {}
+        for source, documents in replacements.items():
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("source must be a nonempty string")
+            if not isinstance(documents, list) or not documents:
+                raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
+            snapshots, vectors = self._prepare_documents(documents)
+            if any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source for doc in snapshots):
+                raise ValueError("every document must have metadata source matching the requested source")
+            batches[source] = list(zip(snapshots, vectors))
         entries = []
-        removed = 0
+        removed = {source: 0 for source in batches}
         for document, vector in zip(self._documents, self._vectors):
             document_source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
-            if isinstance(document_source, str) and document_source == source:
-                if removed == 0:
-                    entries.extend(zip(snapshots, vectors))
-                removed += 1
+            if isinstance(document_source, str) and document_source in batches:
+                if removed[document_source] == 0:
+                    entries.extend(batches[document_source])
+                removed[document_source] += 1
             else:
                 entries.append((document, vector))
-        if not removed:
-            entries.extend(zip(snapshots, vectors))
+        for source in batches:
+            if removed[source] == 0:
+                entries.extend(batches[source])
         self._documents = [document for document, _ in entries]
         self._vectors = [vector for _, vector in entries]
         return removed

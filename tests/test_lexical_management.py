@@ -4,6 +4,34 @@ from smartlangchain import BM25Retriever, Document, EnsembleRetriever, InMemoryR
 
 
 class LexicalManagementTest(unittest.TestCase):
+    def test_batch_replacements_for_both_retrievers(self):
+        docs = [Document("old apple", {"source": "a"}), Document("other apple", {"source": "b"}),
+                Document("old banana", {"source": "a"}), Document("keep apple", {"source": "c"})]
+        for cls in (InMemoryRetriever, BM25Retriever):
+            with self.subTest(retriever=cls.__name__):
+                retriever = cls(docs, k=10)
+                replacements = {"b": [Document("new banana", {"source": "b", "nested": [1]})],
+                                "a": [Document("new cherry", {"source": "a"})],
+                                "d": [Document("new grape", {"source": "d"})]}
+                self.assertEqual(retriever.replace_sources(replacements), {"b": 1, "a": 2, "d": 0})
+                replacements["b"][0].metadata["nested"].append(2)
+                self.assertEqual([doc.metadata["source"] for doc in retriever.documents], ["a", "b", "c", "d"])
+                self.assertEqual(retriever.invoke("old"), [])
+                self.assertEqual(retriever.invoke("banana")[0].metadata["nested"], [1])
+                self.assertEqual(retriever.replace_sources({}), {})
+
+    def test_batch_failure_leaves_all_sources_unchanged(self):
+        for cls in (InMemoryRetriever, BM25Retriever):
+            retriever = cls([Document("old apple", {"source": "a"}), Document("old banana", {"source": "b"})])
+            before = retriever.documents
+            for bad in ({"a": [Document("new", {"source": "a"})], "b": []},
+                        {"a": [Document("new", {"source": "a"})], "b": [Document("bad", {"source": "a"})]},
+                        {"a": [Document("new", {"source": "a"})], "b": [Document(123, {"source": "b"})]}):
+                with self.subTest(retriever=cls.__name__, bad=bad), self.assertRaises((TypeError, ValueError)):
+                    retriever.replace_sources(bad)
+                self.assertEqual(retriever.documents, before)
+                self.assertEqual(retriever.invoke("old"), before)
+
     def test_replace_delete_and_filter_for_both_retrievers(self):
         for cls in (InMemoryRetriever, BM25Retriever):
             with self.subTest(retriever=cls.__name__):
