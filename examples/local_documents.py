@@ -1,10 +1,10 @@
 """Load bundled files, split them and perform offline vector retrieval."""
 from pathlib import Path
-from smartlangchain import DirectoryLoader, HashEmbeddings, InMemoryVectorStore, TextSplitter
+from smartlangchain import BoundaryTextSplitter, DirectoryLoader, HashEmbeddings, InMemoryVectorStore
 
 source = Path(__file__).parent / "data"
 documents = DirectoryLoader(source).load()
-chunks = TextSplitter(chunk_size=100, chunk_overlap=10).split_documents(documents)
+chunks = BoundaryTextSplitter(chunk_size=100, chunk_overlap=10).split_documents(documents)
 index = InMemoryVectorStore(HashEmbeddings())
 index.add_documents(chunks)
 

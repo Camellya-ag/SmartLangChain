@@ -4,7 +4,7 @@ from .agents import (AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCa
                      ToolExecutionDenied, ToolExecutionRequest)
 from .chains import ConversationalRetrievalQA, RetrievalQA
 from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
-from .documents import Document, TextSplitter
+from .documents import BoundaryTextSplitter, Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
 from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExample, RetrievalReport
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
@@ -27,4 +27,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
-           "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator"]
+           "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
+           "BoundaryTextSplitter"]

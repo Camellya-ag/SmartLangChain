@@ -8,7 +8,7 @@
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
-- **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
+- **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
@@ -225,10 +225,10 @@ print(retriever.invoke("检索文档"))
 可将本地文件加载、切分后加入索引：
 
 ```python
-from smartlangchain import DirectoryLoader, HashEmbeddings, InMemoryVectorStore, TextSplitter
+from smartlangchain import BoundaryTextSplitter, DirectoryLoader, HashEmbeddings, InMemoryVectorStore
 
 documents = DirectoryLoader("./my-documents").load()  # 递归加载 .txt 和 .md
-chunks = TextSplitter(chunk_size=500, chunk_overlap=50).split_documents(documents)
+chunks = BoundaryTextSplitter(chunk_size=500, chunk_overlap=50).split_documents(documents)
 store = InMemoryVectorStore(HashEmbeddings())
 store.add_documents(chunks)
 for doc in store.as_retriever(k=2).invoke("查询内容"):
@@ -236,6 +236,8 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 ```
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
+
+`BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
 
 `RetrievalQA` 可将检索与回答组合为一步，并返回检索到的文档以便展示来源：
 
