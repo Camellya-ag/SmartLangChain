@@ -37,7 +37,7 @@ class InMemoryRetriever(Runnable):
 
     @property
     def documents(self) -> list[Document]:
-        """Return a snapshot; use add_documents to update the index."""
+        """Return a snapshot of indexed documents."""
         return deepcopy(self._documents)
 
     @property
@@ -46,14 +46,59 @@ class InMemoryRetriever(Runnable):
 
     def add_documents(self, documents: list[Document]) -> None:
         """Index a batch only after all inputs have been validated and copied."""
+        snapshots, vectors = self._prepare_documents(documents)
+        self._documents.extend(snapshots)
+        self._vectors.extend(vectors)
+
+    @staticmethod
+    def _prepare_documents(documents: list[Document]) -> tuple[list[Document], list[Counter]]:
         if not isinstance(documents, list) or not all(isinstance(document, Document) for document in documents):
             raise TypeError("documents must be a list of Document objects")
         snapshots = deepcopy(documents)
         if not all(isinstance(document.text, str) for document in snapshots):
             raise TypeError("Document text must be a string")
         vectors = [Counter(_tokens(document.text)) for document in snapshots]
-        self._documents.extend(snapshots)
-        self._vectors.extend(vectors)
+        return snapshots, vectors
+
+    def replace_source(self, source: str, documents: list[Document]) -> int:
+        """Replace one source after validating and indexing its complete new batch."""
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("source must be a nonempty string")
+        if not isinstance(documents, list) or not documents:
+            raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
+        snapshots, vectors = self._prepare_documents(documents)
+        if any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source for doc in snapshots):
+            raise ValueError("every document must have metadata source matching the requested source")
+        entries = []
+        removed = 0
+        for document, vector in zip(self._documents, self._vectors):
+            document_source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
+            if isinstance(document_source, str) and document_source == source:
+                if removed == 0:
+                    entries.extend(zip(snapshots, vectors))
+                removed += 1
+            else:
+                entries.append((document, vector))
+        if not removed:
+            entries.extend(zip(snapshots, vectors))
+        self._documents = [document for document, _ in entries]
+        self._vectors = [vector for _, vector in entries]
+        return removed
+
+    def delete_sources(self, sources: list[str]) -> int:
+        """Remove indexed chunks from the given sources and return their count."""
+        if not isinstance(sources, list) or not all(isinstance(source, str) and source.strip() for source in sources):
+            raise ValueError("sources must be a list of nonempty strings")
+        wanted = set(sources)
+        kept = []
+        for document, vector in zip(self._documents, self._vectors):
+            source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
+            if not isinstance(source, str) or source not in wanted:
+                kept.append((document, vector))
+        removed = len(self._documents) - len(kept)
+        self._documents = [document for document, _ in kept]
+        self._vectors = [vector for _, vector in kept]
+        return removed
 
     def invoke(self, value: str) -> list[Document]:
         if not isinstance(value, str):
