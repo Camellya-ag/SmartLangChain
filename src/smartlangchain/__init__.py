@@ -13,6 +13,7 @@ from .output_parsers import JsonOutputParser, StringOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import InMemoryRetriever
 from .tools import Tool, ToolRegistry
+from .tracing import TraceEvent, TracedRunnable
 from .vectorstores import InMemoryVectorStore, VectorStoreRetriever
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
@@ -23,4 +24,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
-           "ToolExecutionRequest"]
+           "ToolExecutionRequest", "TraceEvent", "TracedRunnable"]

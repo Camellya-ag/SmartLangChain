@@ -22,3 +22,4 @@ jobs:
       - run: python examples/tool_agent.py
       - run: python examples/streaming.py
       - run: python examples/streaming_memory.py
+      - run: python examples/tracing.py

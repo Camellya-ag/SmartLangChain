@@ -14,6 +14,7 @@
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
+- **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
 
 这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式工具调用或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
@@ -34,6 +35,7 @@ python examples/async_chain.py
 python examples/tool_agent.py
 python examples/streaming.py
 python examples/streaming_memory.py
+python examples/tracing.py
 python -m unittest discover -s tests -v
 ```
 
@@ -79,6 +81,21 @@ with closing(chain.stream({"topic": "流式输出"})) as chunks:
 ```
 
 请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；JSON 解析器和 Agent 不提供逐块输出。当前没有异步流、流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
+
+可按需包装要观察的组件，不改变原链接口：
+
+```python
+from smartlangchain import FakeChatModel, PromptTemplate, TracedRunnable
+
+def observe(event):
+    print(event.name, event.phase, event.elapsed_seconds)
+
+prompt = TracedRunnable(PromptTemplate("解释{topic}"), observe, name="prompt")
+model = TracedRunnable(FakeChatModel("链将步骤组合起来。"), observe, name="model")
+print((prompt | model).invoke({"topic": "链"}))
+```
+
+事件包含运行 ID、名称、操作、阶段与耗时；失败时只记录异常类型，不记录输入、输出或异常消息。每个显式包装的组件独立产生事件，不自动建立父子关系。回调必须是同步函数，应避免阻塞并自行处理并发；回调抛出普通异常会发出不含异常消息的警告，不中断原操作。流被提前关闭会标记为取消；异步调用取消后，已在线程中运行的同步操作可能仍会继续。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
