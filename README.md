@@ -14,7 +14,7 @@
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
-- **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
+- **TextLoader / DirectoryLoader / CSVLoader**：读取本地文本、Markdown 和 CSV，保留来源元数据供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **CachedEmbeddings**：按模型命名空间缓存文档和查询向量，减少重复计算。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
@@ -299,6 +299,18 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 ```
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
+
+`CSVLoader` 将每条记录转换为一个文档，可选择正文列和元数据列：
+
+```python
+from smartlangchain import CSVLoader, BM25Retriever
+
+rows = CSVLoader("./catalog.csv", content_columns=("title", "description"),
+                 metadata_columns=("category",)).load()
+results = BM25Retriever(rows, where={"category": "guide"}).invoke("检索")
+```
+
+CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头一致；读取错误会直接抛出。默认正文包含全部列，`content_columns` 可限制发送到模型的字段；`metadata_columns` 以字符串形式保留指定字段，不能使用保留名 `source`、`row`。`row` 从 1 开始，表示数据记录顺序，不是文件物理行号；空行跳过，引号内换行仍属于同一条记录。默认使用 `utf-8-sig` 兼容 UTF-8 BOM，可通过 `encoding` 和 `delimiter` 指定其他编码与分隔符。目录加载器不会自动把 CSV 解析成行。
 
 `BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
 

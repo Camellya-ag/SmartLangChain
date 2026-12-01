@@ -12,7 +12,7 @@ from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExampl
 from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError,
                          APIServerError, ModelResponseError)
 from .fallbacks import RunnableWithFallbacks
-from .loaders import DirectoryLoader, DocumentLoader, TextLoader
+from .loaders import CSVLoader, DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
 from .model_options import ChatGenerationOptions
@@ -31,7 +31,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
-           "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
+           "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
            "EnsembleRetriever", "BM25Retriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",

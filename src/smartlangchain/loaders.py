@@ -1,5 +1,6 @@
 """Load local text files into Documents with source metadata."""
 from abc import ABC, abstractmethod
+import csv
 import os
 from os import PathLike
 from pathlib import Path
@@ -23,6 +24,51 @@ class TextLoader(DocumentLoader):
     def load(self) -> list[Document]:
         with self.path.open("r", encoding=self.encoding, errors="strict", newline="") as file:
             return [Document(file.read(), {"source": str(self.path)})]
+
+
+class CSVLoader(DocumentLoader):
+    """Read each CSV record as a document with source and logical row metadata."""
+
+    def __init__(self, path: str | PathLike[str], *, encoding: str = "utf-8-sig", delimiter: str = ",",
+                 content_columns: tuple[str, ...] | None = None, metadata_columns: tuple[str, ...] = ()):
+        self.path = Path(path).resolve()
+        if not isinstance(delimiter, str) or len(delimiter) != 1 or delimiter in ('\r', '\n', '"'):
+            raise ValueError("delimiter must be a single non-quote, non-newline character")
+        for name, columns in (("content_columns", content_columns), ("metadata_columns", metadata_columns)):
+            if columns is None and name == "content_columns":
+                continue
+            if (not isinstance(columns, tuple) or (name == "content_columns" and not columns)
+                    or any(not isinstance(column, str) or not column for column in columns)
+                    or len(set(columns)) != len(columns)):
+                raise ValueError(f"{name} must contain unique nonempty column names")
+        if set(metadata_columns) & {"source", "row"}:
+            raise ValueError("metadata columns must not overwrite source or row")
+        self.encoding, self.delimiter = encoding, delimiter
+        self.content_columns, self.metadata_columns = content_columns, metadata_columns
+
+    def load(self) -> list[Document]:
+        with self.path.open("r", encoding=self.encoding, errors="strict", newline="") as file:
+            reader = csv.reader(file, delimiter=self.delimiter, strict=True)
+            try:
+                headers = next(reader)
+            except StopIteration:
+                raise ValueError("CSV file must have a header") from None
+            if not headers or any(not name.strip() for name in headers) or len(set(headers)) != len(headers):
+                raise ValueError("CSV headers must be unique and nonempty")
+            columns = self.content_columns if self.content_columns is not None else tuple(headers)
+            if not set(columns + self.metadata_columns) <= set(headers):
+                raise ValueError("requested CSV column is missing")
+            documents = []
+            for values in reader:
+                if not values:
+                    continue
+                if len(values) != len(headers):
+                    raise ValueError(f"CSV record ending on line {reader.line_num} has the wrong number of columns")
+                row = dict(zip(headers, values))
+                metadata = {"source": str(self.path), "row": len(documents) + 1}
+                metadata.update({name: row[name] for name in self.metadata_columns})
+                documents.append(Document("\n".join(f"{name}: {row[name]}" for name in columns), metadata))
+            return documents
 
 
 class DirectoryLoader(DocumentLoader):
