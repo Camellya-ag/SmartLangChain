@@ -614,6 +614,14 @@ print(store.as_retriever(k=1).invoke("怎样找到文档？"))
 
 适配器按批发送文本并按返回的索引还原顺序，不自动重试；批量大小与模型名称应按服务商要求配置。文档和查询会发送到配置的服务并可能产生费用。该适配器仅覆盖常见的浮点向量响应格式，具体兼容性取决于服务商；不同模型、维度或配置的向量不应混用。
 
+要把真实嵌入和聊天模型组合为带来源的问答，可同时设置 `SMARTLANGCHAIN_API_KEY`、`SMARTLANGCHAIN_BASE_URL`、`SMARTLANGCHAIN_MODEL` 和 `SMARTLANGCHAIN_EMBEDDING_MODEL`，然后运行：
+
+```bash
+python examples/retrieval_qa.py --real-model --question "检索器如何查找文档？"
+```
+
+示例每次运行都会重新嵌入 `examples/data` 下的文本并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时始终使用离线模型，即使环境变量已设置也不会发送网络请求。返回的来源是检索到的文档，不代表模型回答已核实。
+
 重复构建索引或检索时，可以给嵌入模型加上内存缓存：
 
 ```python
