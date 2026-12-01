@@ -1,10 +1,12 @@
 """Lexical and rank-fusion retrievers."""
 import math
 import re
+from itertools import zip_longest
 from collections import Counter
 from collections.abc import Callable, Hashable, Mapping
 from copy import deepcopy
 from numbers import Real
+from typing import Any
 from .core import Runnable, _gather_strict, as_runnable
 from .documents import Document
 from ._metadata import matches_metadata, validate_where
@@ -180,6 +182,77 @@ def _default_document_key(document: Document) -> Hashable:
                           document.metadata.get("start"))
     return (document.text, source if isinstance(source, str) else None,
             row if type(row) is int else None, start if type(start) is int else None)
+
+
+class MultiQueryRetriever(Runnable):
+    """Expand a question into queries and interleave deduplicated results."""
+
+    def __init__(self, retriever: Runnable | Callable, query_generator: Runnable | Callable, *,
+                 k: int = 4, max_queries: int = 4, include_original: bool = True,
+                 key: Callable[[Document], Hashable] | None = None):
+        for name, value in (("k", k), ("max_queries", max_queries)):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        if not isinstance(include_original, bool):
+            raise TypeError("include_original must be a bool")
+        if key is not None and not callable(key):
+            raise TypeError("key must be callable")
+        self.retriever, self.query_generator = as_runnable(retriever), as_runnable(query_generator)
+        self.k, self.max_queries, self.include_original = k, max_queries, include_original
+        self.key = _default_document_key if key is None else key
+
+    @staticmethod
+    def _question(value: str) -> str:
+        if not isinstance(value, str):
+            raise TypeError("MultiQueryRetriever expects a string query")
+        if not value.strip():
+            raise ValueError("query must not be blank")
+        return value.strip()
+
+    def _queries(self, question: str, generated: Any) -> list[str]:
+        if not isinstance(generated, list) or not all(isinstance(query, str) and query.strip() for query in generated):
+            raise TypeError("query_generator must return a list of nonblank strings")
+        queries = [question] if self.include_original else []
+        seen = set(queries)
+        for query in generated:
+            query = query.strip()
+            if query not in seen:
+                queries.append(query)
+                seen.add(query)
+        return queries[:self.max_queries]
+
+    def _merge(self, results: list[list[Document]]) -> list[Document]:
+        if not all(isinstance(result, list) and all(isinstance(doc, Document) and isinstance(doc.text, str)
+                                                      for doc in result) for result in results):
+            raise TypeError("retriever must return a list of Documents with string text")
+        seen = set()
+        selected = []
+        for group in zip_longest(*results):
+            for document in group:
+                if document is None:
+                    continue
+                identity = self.key(document)
+                try:
+                    hash(identity)
+                except TypeError as exc:
+                    raise TypeError("document key must be hashable") from exc
+                if identity not in seen:
+                    seen.add(identity)
+                    selected.append(deepcopy(document))
+                    if len(selected) == self.k:
+                        return selected
+        return selected
+
+    def invoke(self, value: str) -> list[Document]:
+        question = self._question(value)
+        queries = self._queries(question, self.query_generator.invoke(question))
+        return self._merge([self.retriever.invoke(query) for query in queries])
+
+    async def ainvoke(self, value: str) -> list[Document]:
+        question = self._question(value)
+        queries = self._queries(question, await self.query_generator.ainvoke(question))
+        results = await _gather_strict([self.retriever.ainvoke(query) for query in queries])
+        return self._merge(results)
 
 
 class EnsembleRetriever(Runnable):

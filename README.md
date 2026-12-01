@@ -13,6 +13,7 @@
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
+- **MultiQueryRetriever**：将一个问题扩展为多个查询，并交替合并检索结果。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader / CSVLoader**：读取本地文本、Markdown 和 CSV，保留来源元数据供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
@@ -46,6 +47,7 @@ python examples/tracing.py
 python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
+python examples/multi_query.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
@@ -393,6 +395,18 @@ documents = hybrid.invoke("检索文档")
 `InMemoryRetriever` 和 `BM25Retriever` 在建索引时复制文档，返回结果和 `documents`、`vectors` 属性也都是副本，避免外部修改导致索引与文本不一致。可使用 `add_documents([...])` 添加文档、`replace_source(source, new_chunks)` 替换同一来源的全部分块、`delete_sources([source])` 删除来源；后两者返回替换或删除的分块数，替换前会完整验证新分块。混合检索的关键词和向量索引需要分别更新，两个更新不是一个事务；任一步失败时应用应处理索引不一致。当前内存检索器不支持并发读写。
 
 `BM25Retriever` 使用 BM25 Okapi 词项评分：`k1` 控制词频饱和，`b` 控制文档长度归一化（范围 0 到 1），只返回匹配词项的文档；重复查询词只计一次，同分按索引顺序返回。它与 `InMemoryRetriever` 使用相同的简单分词：英文按字母数字序列切分，中文按单字切分；不进行中文分词、同义词扩展或语义检索。它同样支持增量添加和异步调用，适合小型内存数据集，每次查询会重新计算统计量。
+
+对一个问题生成多个查询可以扩大召回范围：
+
+```python
+from smartlangchain import MultiQueryRetriever, RunnableLambda
+
+expand = RunnableLambda(lambda question: ["检索器", "文档查找"])
+multi = MultiQueryRetriever(lexical, expand, k=4, max_queries=3)
+documents = multi.invoke("如何找到相关资料？")
+```
+
+查询生成器接收问题字符串并返回字符串列表，可替换为提示词、模型和解析器组成的链，离线示例见 `examples/multi_query.py`。默认先查询原问题，再按生成顺序查询；去除首尾空白及完全相同的查询，`max_queries` 限制总查询数（包含原问题），`include_original=False` 可关闭原问题查询。各路结果按名次逐轮交替合并，使用与 `EnsembleRetriever` 相同的默认文档标识去重，也可传 `key=`；这不是相关性重排序。异步调用并发执行各查询，使用共享检索器时需自行保证线程安全，失败会传播；额外查询可能增加延迟或费用。
 
 两个关键词检索器也支持 `where={"group": "a"}`，匹配规则与向量检索相同，过滤发生在排名和 `k` 截取之前；BM25 的词频统计仅使用过滤后的文档。混合检索时，必须在每个分支分别配置过滤，例如 `BM25Retriever(chunks, where=where)` 和 `store.as_retriever(where=where)`；融合器不会自动把一个分支的过滤条件应用到其他分支。过滤条件在创建检索器时复制，不能代替应用的权限控制。
 
