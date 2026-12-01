@@ -1,4 +1,5 @@
 import unittest
+from typing import List
 
 from smartlangchain import (FakeChatModel, OutputParserError, PromptTemplate, Runnable,
                             StructuredOutputParser)
@@ -44,6 +45,30 @@ class StructuredOutputTest(unittest.TestCase):
             StructuredOutputParser({"name": str}, optional=("unknown",))
         with self.assertRaises(ValueError):
             StructuredOutputParser({"name": str}, optional=("name", "name"))
+
+    def test_primitive_arrays_schema_and_strict_values(self):
+        parser = StructuredOutputParser({"names": list[str], "counts": list[int],
+                                         "scores": list[float], "flags": List[bool]}, optional=("flags",))
+        valid = '{"names":["甲","乙"],"counts":[1,2],"scores":[1,2.5],"flags":[true,false]}'
+        self.assertEqual(parser.invoke(valid)["names"], ["甲", "乙"])
+        self.assertEqual(parser.invoke('{"names":[],"counts":[],"scores":[]}'),
+                         {"names": [], "counts": [], "scores": []})
+        schema = parser.json_schema()
+        self.assertEqual(schema["properties"]["names"], {"type": "array", "items": {"type": "string"}})
+        self.assertEqual(schema["properties"]["scores"]["items"], {"type": "number"})
+        schema["properties"]["names"]["items"]["type"] = "bad"
+        self.assertEqual(parser.json_schema()["properties"]["names"]["items"]["type"], "string")
+        bad = ['{"names":[1],"counts":[],"scores":[]}',
+               '{"names":[],"counts":[true],"scores":[]}',
+               '{"names":[],"counts":[],"scores":[1e999]}',
+               '{"names":[],"counts":[],"scores":[],"flags":[1]}',
+               '{"names":null,"counts":[],"scores":[]}']
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(OutputParserError):
+                parser.invoke(value)
+        for field_type in (list, list[list[str]], list[dict], list[str | int]):
+            with self.subTest(field_type=field_type), self.assertRaises(TypeError):
+                StructuredOutputParser({"value": field_type})
 
     def test_stream_buffers_until_complete(self):
         class ChunkModel(Runnable):

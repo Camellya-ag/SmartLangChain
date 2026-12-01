@@ -2,7 +2,7 @@
 import json
 import math
 from collections.abc import Iterator, Mapping
-from typing import Any
+from typing import Any, get_args, get_origin
 from .core import Runnable
 
 
@@ -45,18 +45,26 @@ def _invalid_json_constant(value):
 
 
 class StructuredOutputParser(Runnable):
-    """Validate a JSON object with primitive fields and no extra keys."""
+    """Validate a JSON object with primitive fields or lists of primitives."""
 
     _TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
 
-    def __init__(self, fields: Mapping[str, type], *, optional: tuple[str, ...] = ()):
+    def __init__(self, fields: Mapping[str, Any], *, optional: tuple[str, ...] = ()):
         if not isinstance(fields, Mapping) or not fields:
             raise ValueError("fields must be a nonempty mapping")
         self._fields = dict(fields)
         if any(not isinstance(name, str) or not name for name in self._fields):
             raise ValueError("field names must be nonempty strings")
-        if any(not any(field_type is supported for supported in self._TYPES) for field_type in self._fields.values()):
-            raise TypeError("field types must be str, int, float, or bool")
+        self._field_types = {}
+        for name, field_type in self._fields.items():
+            if any(field_type is supported for supported in self._TYPES):
+                self._field_types[name] = (False, field_type)
+            elif get_origin(field_type) is list and len(get_args(field_type)) == 1 and any(
+                get_args(field_type)[0] is supported for supported in self._TYPES
+            ):
+                self._field_types[name] = (True, get_args(field_type)[0])
+            else:
+                raise TypeError("field types must be str, int, float, bool, or a list of one of these types")
         if not isinstance(optional, tuple) or not all(isinstance(name, str) for name in optional):
             raise TypeError("optional must be a tuple of field names")
         if len(set(optional)) != len(optional) or not set(optional) <= set(self._fields):
@@ -64,8 +72,11 @@ class StructuredOutputParser(Runnable):
         self._required = tuple(name for name in self._fields if name not in optional)
 
     def json_schema(self) -> dict[str, Any]:
-        return {"type": "object", "properties": {name: {"type": self._TYPES[field_type]}
-                                                 for name, field_type in self._fields.items()},
+        properties = {}
+        for name, (is_list, field_type) in self._field_types.items():
+            schema = {"type": self._TYPES[field_type]}
+            properties[name] = {"type": "array", "items": schema} if is_list else schema
+        return {"type": "object", "properties": properties,
                 "required": list(self._required), "additionalProperties": False}
 
     def format_instructions(self) -> str:
@@ -85,12 +96,15 @@ class StructuredOutputParser(Runnable):
             raise OutputParserError("Missing required fields")
         if not set(parsed) <= set(self._fields):
             raise OutputParserError("Unexpected fields")
-        for name, item in parsed.items():
-            expected = self._fields[name]
+        def matches(item: Any, expected: type) -> bool:
             if expected is float:
-                valid = type(item) in (int, float) and (type(item) is int or math.isfinite(item))
-            else:
-                valid = type(item) is expected
+                return type(item) in (int, float) and (type(item) is int or math.isfinite(item))
+            return type(item) is expected
+
+        for name, item in parsed.items():
+            is_list, expected = self._field_types[name]
+            valid = (isinstance(item, list) and all(matches(element, expected) for element in item)
+                     if is_list else matches(item, expected))
             if not valid:
                 raise OutputParserError(f"Invalid type for field {name!r}")
         return parsed
