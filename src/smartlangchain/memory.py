@@ -1,7 +1,7 @@
 """Explicit session histories and a runnable that manages conversational turns."""
 from abc import ABC, abstractmethod
 import asyncio
-from collections.abc import Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import closing
 from os import PathLike, fspath
 from os.path import abspath
@@ -283,3 +283,25 @@ class RunnableWithMessageHistory(Runnable):
         user, assistant = self._turn(question, self._output_text(result))
         await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
         return result
+
+    async def astream(self, value: Mapping[str, Any]) -> AsyncIterator[str]:
+        """Forward async text chunks and store only a successfully completed turn."""
+        if self.output_key is not None:
+            raise NotImplementedError("Streaming structured outputs with output_key is not supported")
+        session_id, question, chain_input = self._validate_input(value)
+        history = await asyncio.to_thread(self._load_history, session_id)
+        self._inject_history(chain_input, history)
+        chunks = self.runnable.astream(chain_input)
+        parts: list[str] = []
+        try:
+            async for chunk in chunks:
+                if not isinstance(chunk, str):
+                    raise TypeError("The wrapped runnable must stream strings")
+                parts.append(chunk)
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
+        user, assistant = self._turn(question, "".join(parts))
+        await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
