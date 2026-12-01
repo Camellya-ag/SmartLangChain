@@ -49,3 +49,5 @@ print("最终回答:", agent.invoke("12 加 30 等于多少？"))
 `max_rounds=2` 限制模型最多调用两次；`max_tool_calls=1` 限制最多执行一次工具。本例中的模型始终返回预设调用，它不会理解问题或自行选择工具。真实模型可使用 `OpenAICompatibleToolModel`，具体配置见 [README](README.md)。
 
 接下来可阅读 [工具 Agent 示例](examples/tool_agent.py)，了解如何增加执行策略和对话历史；该示例也可通过 `--real-model` 显式连接兼容服务，配置见 [README](README.md)。也可查看 [工具与 Agent 源码](ARCHITECTURE.md#阅读顺序)。
+
+想把 Agent 与 RAG 中的检索器组合起来，可运行 [检索工具示例](examples/retrieval_tool_agent.py)：模型先请求 `search_docs`，Agent 将匹配片段和来源返回给模型。离线模型只回显检索结果；它并不自行推理或生成答案。也可配置聊天模型环境变量并加 `--real-model`，此时模型决定是否调用工具，检索到的资料会发送给模型服务。模型可能不调用工具，也可能引用错误，来源与回答需自行核对；检索资料不可信，提示词无法保证阻止其中的恶意指令。

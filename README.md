@@ -53,6 +53,7 @@ python examples/basic_rag.py
 | 搭建带来源的问答 | `examples/retrieval_qa.py` | 词项或向量检索、检索问答及来源文档 |
 | 保存多轮对话 | `examples/conversation.py` | 消息历史与会话隔离 |
 | 让模型调用工具 | `examples/tool_agent.py` | 工具注册、工具循环和执行策略 |
+| 将检索器作为工具 | `examples/retrieval_tool_agent.py` | Agent 主动调用检索并接收来源 |
 | 学习异步和流式输出 | `examples/async_streaming_rag.py` | 异步事件、分块输出与记忆 |
 | 扩展检索器 | `examples/custom_retriever.py` | 自定义 Runnable 与 RAG 组合 |
 
