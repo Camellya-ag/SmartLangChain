@@ -1,5 +1,6 @@
 """Load local text files into Documents with source metadata."""
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 import csv
 import json
 import math
@@ -14,6 +15,10 @@ class DocumentLoader(ABC):
     @abstractmethod
     def load(self) -> list[Document]:
         """Load source data into documents, raising on errors."""
+
+    def lazy_load(self) -> Iterator[Document]:
+        """Default compatibility path for loaders implementing only load()."""
+        yield from self.load()
 
 
 class TextLoader(DocumentLoader):
@@ -49,6 +54,9 @@ class CSVLoader(DocumentLoader):
         self.content_columns, self.metadata_columns = content_columns, metadata_columns
 
     def load(self) -> list[Document]:
+        return list(self.lazy_load())
+
+    def lazy_load(self) -> Iterator[Document]:
         with self.path.open("r", encoding=self.encoding, errors="strict", newline="") as file:
             reader = csv.reader(file, delimiter=self.delimiter, strict=True)
             try:
@@ -60,17 +68,17 @@ class CSVLoader(DocumentLoader):
             columns = self.content_columns if self.content_columns is not None else tuple(headers)
             if not set(columns + self.metadata_columns) <= set(headers):
                 raise ValueError("requested CSV column is missing")
-            documents = []
+            record_number = 0
             for values in reader:
                 if not values:
                     continue
                 if len(values) != len(headers):
                     raise ValueError(f"CSV record ending on line {reader.line_num} has the wrong number of columns")
                 row = dict(zip(headers, values))
-                metadata = {"source": str(self.path), "row": len(documents) + 1}
+                record_number += 1
+                metadata = {"source": str(self.path), "row": record_number}
                 metadata.update({name: row[name] for name in self.metadata_columns})
-                documents.append(Document("\n".join(f"{name}: {row[name]}" for name in columns), metadata))
-            return documents
+                yield Document("\n".join(f"{name}: {row[name]}" for name in columns), metadata)
 
 
 def _unique_json_object(pairs):
@@ -110,7 +118,10 @@ class JSONLinesLoader(DocumentLoader):
         self.metadata_keys, self.encoding = metadata_keys, encoding
 
     def load(self) -> list[Document]:
-        documents = []
+        return list(self.lazy_load())
+
+    def lazy_load(self) -> Iterator[Document]:
+        record_number = 0
         with self.path.open("r", encoding=self.encoding, errors="strict") as file:
             for line_number, line in enumerate(file, 1):
                 if not line.strip():
@@ -124,7 +135,8 @@ class JSONLinesLoader(DocumentLoader):
                     raise ValueError(f"JSON record on line {line_number} must be an object")
                 if self.text_key not in record or not isinstance(record[self.text_key], str):
                     raise ValueError(f"Text field on line {line_number} must be a string")
-                metadata = {"source": str(self.path), "row": len(documents) + 1, "line": line_number}
+                record_number += 1
+                metadata = {"source": str(self.path), "row": record_number, "line": line_number}
                 for key in self.metadata_keys:
                     if key not in record:
                         raise ValueError(f"Metadata field {key!r} is missing on line {line_number}")
@@ -132,8 +144,7 @@ class JSONLinesLoader(DocumentLoader):
                     if value is not None and type(value) not in (str, int, float, bool):
                         raise ValueError(f"Metadata field {key!r} on line {line_number} must be a JSON scalar")
                     metadata[key] = value
-                documents.append(Document(record[self.text_key], metadata))
-        return documents
+                yield Document(record[self.text_key], metadata)
 
 
 class DirectoryLoader(DocumentLoader):
@@ -153,6 +164,9 @@ class DirectoryLoader(DocumentLoader):
         self.extensions = frozenset(ext.lower() for ext in extensions)
 
     def load(self) -> list[Document]:
+        return list(self.lazy_load())
+
+    def lazy_load(self) -> Iterator[Document]:
         if not self.path.exists():
             raise FileNotFoundError(f"Directory does not exist: {self.path}")
         if not self.path.is_dir():
@@ -170,4 +184,5 @@ class DirectoryLoader(DocumentLoader):
                 path = Path(root) / name
                 if not path.is_symlink() and path.suffix.lower() in self.extensions and path.is_file():
                     files.append(path)
-        return [document for path in files for document in TextLoader(path, encoding=self.encoding).load()]
+        for path in files:
+            yield from TextLoader(path, encoding=self.encoding).load()
