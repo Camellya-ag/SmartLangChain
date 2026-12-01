@@ -55,49 +55,31 @@ python examples/basic_rag.py
 | 让模型调用工具 | `examples/tool_agent.py` | 工具注册、工具循环和执行策略 |
 | 学习异步和流式输出 | `examples/async_streaming_rag.py` | 异步事件、分块输出与记忆 |
 
-运行其他离线示例或测试：
+运行全部离线示例或测试：
 
 ```bash
-python examples/conversation.py
-python examples/fake_sequence.py
-python examples/few_shot.py
-python examples/few_shot_selected.py
-python examples/few_shot_similarity.py
-python examples/tools.py
-python examples/vector_rag.py
-python examples/local_documents.py
-python examples/async_chain.py
-python examples/async_streaming.py
-python examples/async_streaming_rag.py
-python examples/async_tool_agent.py
-python examples/tool_agent.py
-python examples/streaming.py
-python examples/streaming_memory.py
-python examples/tracing.py
-python examples/tracing_agent.py
-python examples/retrieval_qa.py
-python examples/conversational_rag.py
-python examples/hybrid_retrieval.py
-python examples/hybrid_index.py
-python examples/multi_query.py
-python examples/reranking.py
-python examples/map_reduce.py
-python examples/async_map_reduce.py
-python examples/csv_retrieval.py
-python examples/jsonlines_retrieval.py
-python examples/lazy_index.py
-python examples/evaluate_retrieval.py
-python examples/embedding_cache.py
-python examples/sqlite_embedding_cache.py
-python examples/routing.py
-python examples/structured_output.py
-python examples/retry.py
-python examples/streaming_rag.py
-python examples/conversational_streaming_rag.py
+python scripts/run_examples.py
 python -m unittest discover -s tests -v
 ```
 
-不安装也可在仓库根目录使用 `PYTHONPATH=src` 运行示例和测试（Windows PowerShell：`$env:PYTHONPATH="src"`）。运行 `python scripts/run_examples.py` 可依次运行所有示例的离线模式；脚本会在子进程中临时移除模型服务配置，不会修改当前环境。
+其他示例可在 [examples](examples/) 中查找并单独运行。不安装也可在仓库根目录使用 `PYTHONPATH=src` 运行示例和测试（Windows PowerShell：`$env:PYTHONPATH="src"`）。离线示例脚本会在子进程中临时移除聊天与嵌入模型的服务配置，不会修改当前环境。
+
+## 组件使用指南
+
+- [链、容错与输出解析](#链容错与输出解析)
+- [提示模板与少样本](#提示模板与少样本)
+- [异步与流式调用](#异步与流式调用)
+- [执行追踪](#执行追踪)
+- [聊天提示与会话记忆](#聊天提示与会话记忆)
+- [工具与 Agent](#工具与-agent)
+- [文档加载、切分与检索](#文档加载切分与检索)
+- [检索问答与多轮 RAG](#检索问答与多轮-rag)
+- [检索策略与索引管理](#检索策略与索引管理)
+- [检索评估与索引快照](#检索评估与索引快照)
+- [嵌入服务与缓存](#嵌入服务与缓存)
+- [连接真实聊天模型](#连接真实聊天模型)
+
+### 链、容错与输出解析
 
 ```python
 from smartlangchain import FakeChatModel, PromptTemplate, StringOutputParser
@@ -165,6 +147,8 @@ result = parser.invoke('{"answer":"示例","references":[{"title":"指南"}]}')
 
 子解析器各自定义必填和可选字段，并生成嵌套 JSON Schema；多层列表目前不支持。
 
+### 提示模板与少样本
+
 文本和聊天模板均支持 `.partial(name=value)` 预绑定变量，返回新模板，可多次绑定不同变量；调用时仍需提供其余变量，不能覆盖已绑定值。绑定值按引用保存，包含列表等可变对象时由调用方负责避免意外修改；`MessagesPlaceholder` 也可以预绑定消息列表。
 
 `FewShotPromptTemplate` 可将固定示例放在当前问题之前：
@@ -220,6 +204,8 @@ print(selector.invoke({"question": "search documents"}))
 
 该选择器也可传入 `FewShotPromptTemplate(example_selector=selector)`，并支持 `add_examples`。它先按查询相似度取得最多 `fetch_k` 个候选（必须不小于 `k`），再从中选择最多 `k` 个示例；`min_score` 在选择前过滤候选。第一条总是最相关的候选，后续选择兼顾查询相关性和与已选示例的差异：`lambda_mult` 越接近 1 越重视相关性，越接近 0 越重视多样性。它仍依赖嵌入质量，不能保证语义多样性，也不限制提示长度。
 
+### 异步与流式调用
+
 异步链可以混合同步组件与原生 async 函数：
 
 ```python
@@ -258,6 +244,8 @@ with closing(chain.stream({"topic": "流式输出"})) as chunks:
 
 请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。`model.astream(...)` 也能逐块输出：它在线程中读取同步 HTTP 流，不会阻塞事件循环；取消时正在进行的阻塞读取无法立即停止，读取返回或超时后连接才会关闭。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；JSON 解析器和 Agent 不提供逐块输出。该模型适配器尚不支持原生异步网络流或流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
 
+### 执行追踪
+
 可按需包装要观察的组件，不改变原链接口：
 
 ```python
@@ -274,6 +262,8 @@ print((prompt | model).invoke({"topic": "链"}))
 事件包含运行 ID、名称、操作、阶段与耗时；失败时只记录异常类型，不记录输入、输出或异常消息。每个显式包装的组件独立产生事件，不自动建立父子关系。回调必须是同步函数，应避免阻塞并自行处理并发；回调抛出普通异常会发出不含异常消息的警告，不中断原操作。流被提前关闭会标记为取消；异步调用取消后，已在线程中运行的同步操作可能仍会继续。
 
 对于工具 Agent，可用 `TracedToolCallingModel(model, observe)` 包装模型、用 `TracedToolRegistry(registry, observe)` 包装注册表，再将它们传给 `ToolAgent`。每次模型请求和已分发工具调用会分别生成开始、结束、错误或取消事件；工具事件名称包含注册的工具名，但事件不包含提示词、参数、结果或异常消息。参数验证和执行策略发生在工具分发之前，不产生工具执行事件。回调与上述追踪使用相同规则，事件之间不自动建立父子关系；离线示例见 `examples/tracing_agent.py`。
+
+### 聊天提示与会话记忆
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
@@ -327,6 +317,8 @@ conversation.invoke({"session_id": "alice", "role": "编程助手", "question": 
 ```
 
 每一轮作为一条数据库记录原子写入；操作使用独立数据库连接。并发请求虽然不会写出半轮消息，但同一会话的并发请求可能读取相同的旧历史，因此如需严格顺序，调用方应按会话串行化整个调用。`clear` 删除数据库记录，但不保证物理擦除磁盘内容；数据库包含明文对话，请自行保护文件和备份。存储错误会向调用方抛出。`:memory:` 和 SQLite URI 不受支持，请用 `InMemoryChatHistory` 进行临时存储。
+
+### 工具与 Agent
 
 工具可以独立调用，也可以显式通过注册表分发：
 
@@ -395,6 +387,8 @@ conversation.invoke({"session_id": "alice", "question": "刚才的结果是什�
 
 设置 `SMARTLANGCHAIN_API_KEY`、`SMARTLANGCHAIN_BASE_URL` 和 `SMARTLANGCHAIN_MODEL` 后，可用 `python examples/tool_agent.py --real-model` 体验兼容服务的工具调用及多轮对话。示例只注册整数加法工具，策略限制两个操作数的绝对值不超过 100；模型可能直接回答而不调用工具。省略 `--real-model` 时使用预设工具调用，不请求网络。真实请求会发送对话和工具描述，并可能产生费用。
 
+### 文档加载、切分与检索
+
 向量检索可用于 RAG 链，也可查看相似度分数：
 
 ```python
@@ -446,6 +440,8 @@ CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头�
 
 两种切分器都会在已有 `metadata["start"]` 的基础上累加新分块的字符偏移，便于多次切分后定位；已有值必须是非负整数，不符合时抛出异常。每个分块都会深拷贝元数据，避免修改嵌套内容时影响原文档或其他分块；元数据因此需要支持深拷贝。自定义加载器应保证偏移与输入文本对应。CSV 的正文是根据列值生成的文本，其 `start` 相对于该行生成的正文，并非 CSV 文件的字符位置。
 
+### 检索问答与多轮 RAG
+
 `RetrievalQA` 可将检索与回答组合为一步，并返回检索到的文档以便展示来源：
 
 ```python
@@ -483,6 +479,8 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。`examples/conversational_rag.py` 使用聊天提示展示如何把历史交给改写模型；默认使用预设回复，配置聊天模型环境变量后可运行 `python examples/conversational_rag.py --real-model`。加上 `--interactive` 可连续输入问题，输入 `exit` 或 `退出` 结束；记忆仅保存在当前进程，改写只使用最近三轮。示例资料固定为 `guide.md` 的一段文本，使用离线词项检索；离线模型的改写和回答均为预设文本，不会理解自定义问题。真实模式每次追问可能发起改写和回答两次请求，并发送历史与检索资料。
 
 多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})` 或对应的异步 `conversation.astream_events(...)`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后，异步存储写入开始后取消也可能仍会完成。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py` 和 `examples/async_streaming_rag.py`。
+
+### 检索策略与索引管理
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 
@@ -568,6 +566,8 @@ documents = multi.invoke("如何找到相关资料？")
 
 两个关键词检索器也支持 `where={"group": "a"}`，匹配规则与向量检索相同，过滤发生在排名和 `k` 截取之前；BM25 的词频统计仅使用过滤后的文档。混合检索时，必须在每个分支分别配置过滤，例如 `BM25Retriever(chunks, where=where)` 和 `store.as_retriever(where=where)`；融合器不会自动把一个分支的过滤条件应用到其他分支。过滤条件在创建检索器时复制，不能代替应用的权限控制。
 
+### 检索评估与索引快照
+
 检索质量可以使用人工标注的查询集进行评估：
 
 ```python
@@ -596,6 +596,8 @@ print(restored.as_retriever(k=1).invoke("检索文档"))
 ```
 
 `embedding_id` 由调用方指定并在加载时校验，应包含模型、版本、维度及影响向量的配置；它不能自动识别错误配置，加载时仍须提供与建库时相同的模型。保存会原子替换目标文件，文件包含明文文档、元数据和向量；请自行保护并避免提交到公开仓库。元数据须是标准 JSON 对象，不能包含循环引用或非有限数字。快照加载到内存中，仅适合小规模数据，并非数据库或并发写入方案。
+
+### 嵌入服务与缓存
 
 也可以使用兼容 [Embeddings API](https://platform.openai.com/docs/api-reference/embeddings/create) 的模型服务：
 
@@ -653,6 +655,8 @@ embeddings.embed_documents(["检索文档"])
 ```
 
 SQLite 缓存保存在指定文件中，父目录需已存在；每次操作使用独立连接，批量写入在事务中完成。它不自动淘汰条目，`clear()` 会清空该文件中所有命名空间的嵌入缓存；并发未命中仍可能重复调用模型。调用方需要管理文件权限和磁盘空间，数据库损坏或存储出错会直接抛出异常。离线示例见 `examples/sqlite_embedding_cache.py`。
+
+### 连接真实聊天模型
 
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后显式启用真实模型：
 
