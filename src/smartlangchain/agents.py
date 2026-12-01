@@ -9,8 +9,9 @@ import urllib.request
 from typing import Any
 from types import MappingProxyType
 
-from ._http import json_post_request
+from ._http import json_post_request, raise_http_error
 from .core import Runnable
+from .exceptions import APIConnectionError
 from .messages import Message
 from .tools import ToolRegistry
 
@@ -78,10 +79,9 @@ class OpenAICompatibleToolModel(ToolCallingModel):
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.load(response)
         except urllib.error.HTTPError as exc:
-            exc.close()
-            raise RuntimeError(f"Model API returned HTTP {exc.code}") from exc
+            raise_http_error(exc, "Model")
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise RuntimeError("Could not reach model API") from exc
+            raise APIConnectionError("Could not reach model API") from exc
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ValueError("Invalid tool model response") from exc
         try:

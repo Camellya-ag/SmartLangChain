@@ -3,8 +3,9 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
-from ._http import json_post_request
+from ._http import json_post_request, raise_http_error
 from .core import Runnable
+from .exceptions import APIConnectionError
 from .messages import Message, normalize_messages
 
 
@@ -38,10 +39,9 @@ class OpenAICompatibleChatModel(Runnable):
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 result = json.load(response)
         except urllib.error.HTTPError as exc:
-            exc.close()
-            raise RuntimeError(f"Model API returned HTTP {exc.code}") from exc
-        except urllib.error.URLError as exc:
-            raise RuntimeError("Could not reach model API") from exc
+            raise_http_error(exc, "Model")
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise APIConnectionError("Could not reach model API") from exc
         try:
             content = result["choices"][0]["message"]["content"]
             if not isinstance(content, str):
@@ -96,10 +96,9 @@ class OpenAICompatibleChatModel(Runnable):
                         yield content
                 raise ValueError("Model stream ended before [DONE]")
         except urllib.error.HTTPError as exc:
-            exc.close()
-            raise RuntimeError(f"Model API returned HTTP {exc.code}") from exc
+            raise_http_error(exc, "Model")
         except (urllib.error.URLError, TimeoutError) as exc:
-            raise RuntimeError("Could not reach model API") from exc
+            raise APIConnectionError("Could not reach model API") from exc
 
 
 def _sse_data(response) -> Iterator[str]:

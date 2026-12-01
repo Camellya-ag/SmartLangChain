@@ -6,7 +6,8 @@ import math
 import re
 import urllib.error
 import urllib.request
-from ._http import json_post_request
+from ._http import json_post_request, raise_http_error
+from .exceptions import APIConnectionError
 
 
 class Embeddings(ABC):
@@ -75,10 +76,9 @@ class OpenAICompatibleEmbeddings(Embeddings):
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
                     result = json.load(response)
             except urllib.error.HTTPError as exc:
-                exc.close()
-                raise RuntimeError(f"Embedding API returned HTTP {exc.code}") from exc
+                raise_http_error(exc, "Embedding")
             except (urllib.error.URLError, TimeoutError) as exc:
-                raise RuntimeError("Could not reach embedding API") from exc
+                raise APIConnectionError("Could not reach embedding API") from exc
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 raise ValueError("Invalid embedding API response") from exc
             try:

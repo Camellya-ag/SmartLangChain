@@ -85,7 +85,9 @@ operation = RunnableWithRetry(RunnableLambda(fetch_data), retry_exceptions=(Time
 result = operation.invoke("query")
 ```
 
-`fetch_data` 需由应用提供。`max_attempts` 包含首次调用；只有明确列出的异常才会重试，等待时间按配置增长，不含随机抖动。同步、异步和同步流式调用均支持；流式调用一旦输出任何分块，后续错误会直接抛出，避免重复输出。**重试可能重复产生网络请求、费用或副作用**，只应包装可安全重复的操作；特别是不要直接重试包含写入工具的 Agent 或整个记忆链。当前 HTTP 适配器将部分网络错误包装为 `RuntimeError`，选择异常类型时需考虑该范围。
+`fetch_data` 需由应用提供。`max_attempts` 包含首次调用；只有明确列出的异常才会重试，等待时间按配置增长，不含随机抖动。同步、异步和同步流式调用均支持；流式调用一旦输出任何分块，后续错误会直接抛出，避免重复输出。**重试可能重复产生网络请求、费用或副作用**，只应包装可安全重复的操作；特别是不要直接重试包含写入工具的 Agent 或整个记忆链。
+
+HTTP 模型和嵌入适配器提供可区分的异常：`APIConnectionError` 表示网络或超时，`APIRateLimitError` 表示 HTTP 429，`APIServerError` 表示 5xx，`APIAuthenticationError` 表示 401/403，其他 HTTP 错误使用 `APIHTTPError`。它们都继承 `APIError` 和 `RuntimeError`；HTTP 错误可通过 `status_code` 查看状态码。可针对可重试操作显式选择 `(APIConnectionError, APIRateLimitError, APIServerError)`，不要把鉴权错误当作暂时性故障。当前不自动解析服务端的 `Retry-After`；异常的原始原因可能包含网络信息，记录异常堆栈时请注意脱敏。
 
 模型需要返回固定字段时，可使用结构化输出解析器：
 
