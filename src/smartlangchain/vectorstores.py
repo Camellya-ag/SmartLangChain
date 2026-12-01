@@ -126,14 +126,17 @@ class InMemoryVectorStore:
         self._dimensions: int | None = None
         self._entries: list[tuple[Document, tuple[float, ...]]] = []
 
-    def add_documents(self, documents: list[Document]) -> None:
+    def _prepare_documents(self, documents: list[Document], *, source: str | None = None):
         if not isinstance(documents, list) or not all(isinstance(doc, Document) for doc in documents):
             raise TypeError("documents must be a list of Document objects")
         if not documents:
-            return
+            return [], self._dimensions
         snapshots = deepcopy(documents)
         if any(not isinstance(doc.text, str) for doc in snapshots):
             raise TypeError("Document text must be a string")
+        if source is not None and any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source
+                                      for doc in snapshots):
+            raise ValueError("every document must have metadata source matching the requested source")
         vectors = self.embeddings.embed_documents([doc.text for doc in snapshots])
         if not isinstance(vectors, (list, tuple)) or len(vectors) != len(snapshots):
             raise ValueError("Embedding provider must return one vector per document")
@@ -144,8 +147,34 @@ class InMemoryVectorStore:
             if dimensions is None:
                 dimensions = len(normalized)
             pending.append((doc, normalized))
+        return pending, dimensions
+
+    def add_documents(self, documents: list[Document]) -> None:
+        pending, dimensions = self._prepare_documents(documents)
         self._entries.extend(pending)
         self._dimensions = dimensions
+
+    def replace_source(self, source: str, documents: list[Document]) -> int:
+        """Prepare new chunks before replacing all chunks of one source in memory."""
+        if not isinstance(source, str) or not source.strip():
+            raise ValueError("source must be a nonempty string")
+        if not isinstance(documents, list) or not documents:
+            raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
+        pending, dimensions = self._prepare_documents(documents, source=source)
+        entries = []
+        removed = 0
+        for document, vector in self._entries:
+            document_source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
+            if isinstance(document_source, str) and document_source == source:
+                if removed == 0:
+                    entries.extend(pending)
+                removed += 1
+            else:
+                entries.append((document, vector))
+        if removed == 0:
+            entries.extend(pending)
+        self._entries, self._dimensions = entries, dimensions
+        return removed
 
     def similarity_search_with_score(self, query: str, *, k: int = 4, min_score: float | None = None,
                                      where: Mapping[str, object] | None = None) -> list[tuple[Document, float]]:

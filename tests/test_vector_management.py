@@ -65,6 +65,36 @@ class VectorManagementTest(unittest.TestCase):
                 self.store.delete_sources(value)
         self.assertEqual(len(self.store.as_retriever(k=10).invoke("q")), 4)
 
+    def test_replace_source_preserves_other_documents_and_persistence(self):
+        new = [Document("new chunk", {"source": "two", "group": "new", "start": 0})]
+        self.assertEqual(self.store.replace_source("two", new), 2)
+        new[0].metadata["group"] = "modified"
+        result = self.store.as_retriever(k=10).invoke("q")
+        self.assertEqual([doc.metadata["source"] for doc in result], ["one", "two", "three"])
+        self.assertEqual(result[1].metadata["group"], "new")
+        self.assertEqual(self.store.replace_source("new", [Document("another", {"source": "new"})]), 0)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.json"
+            self.store.save_local(path, embedding_id="fixed")
+            restored = InMemoryVectorStore.load_local(path, self.embedding, embedding_id="fixed")
+            self.assertEqual([doc.text for doc in restored.as_retriever(k=10, where={"source": "two"}).invoke("q")],
+                             ["new chunk"])
+
+    def test_failed_replace_never_removes_old_chunks(self):
+        before = self.store.as_retriever(k=10).invoke("q")
+        with patch.object(self.embedding, "embed_documents", side_effect=RuntimeError("provider failed")):
+            with self.assertRaisesRegex(RuntimeError, "provider failed"):
+                self.store.replace_source("two", [Document("new", {"source": "two"})])
+        with patch.object(self.embedding, "embed_documents", return_value=[[1, 0], [0, 0]]):
+            with self.assertRaises(ValueError):
+                self.store.replace_source("two", [Document("new", {"source": "two"}),
+                                                   Document("new2", {"source": "two"})])
+        with patch.object(self.embedding, "embed_documents", side_effect=AssertionError("must not call")):
+            for bad in ([], [Document("new", {"source": "other"})], [Document("new")]):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    self.store.replace_source("two", bad)
+        self.assertEqual(self.store.as_retriever(k=10).invoke("q"), before)
+
 
 if __name__ == "__main__":
     unittest.main()

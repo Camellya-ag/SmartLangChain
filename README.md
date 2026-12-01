@@ -294,11 +294,12 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 ```python
 filtered = store.as_retriever(k=4, where={"source": "/data/guide.md"})
 documents = filtered.invoke("检索问题")
-removed = store.delete_sources(["/data/guide.md"])  # 返回删除的分块数
-# 重新加载、切分并调用 store.add_documents(new_chunks) 添加更新后的内容。
+# 重新加载并切分文件后，new_chunks 的 source 必须均为同一来源。
+removed = store.replace_source("/data/guide.md", new_chunks)  # 返回替换掉的旧分块数
+# 若只需删除，使用 store.delete_sources(["/data/guide.md"])。
 ```
 
-`where` 支持顶层字符串键与 JSON 标量的精确类型和值匹配，多个条件同时满足；缺失字段不匹配，`True` 不等于整数 `1`。过滤在计算排名前执行。它是检索功能，不是权限隔离或访问控制；应用仍需自行校验访问权限。`delete_sources` 删除匹配 `metadata["source"]` 的所有分块，修改仅在内存中生效，需重新调用 `save_local` 才会更新快照；删除后添加新内容并非事务操作。存储不支持并发读写。
+`where` 支持顶层字符串键与 JSON 标量的精确类型和值匹配，多个条件同时满足；缺失字段不匹配，`True` 不等于整数 `1`。过滤在计算排名前执行。它是检索功能，不是权限隔离或访问控制；应用仍需自行校验访问权限。`delete_sources` 删除匹配 `metadata["source"]` 的所有分块；`replace_source` 在所有新分块完成向量化并通过验证后才替换旧分块，空列表不允许用于替换。修改仅在内存中生效，需重新调用 `save_local` 才会更新快照；该存储不支持并发读写。
 
 可使用加权倒数排名融合（RRF）组合不同检索器，无需让它们提供相同尺度的分数：
 
