@@ -1,4 +1,6 @@
 import asyncio
+from functools import partial
+import inspect
 import threading
 import unittest
 
@@ -8,6 +10,44 @@ from smartlangchain import (AsyncRunnableLambda, ChatPromptTemplate, InMemoryCha
 
 
 class AsyncTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_callable_objects_are_explicit_and_composable(self):
+        class AsyncAction:
+            async def __call__(self, value, suffix="!"):
+                return value + suffix
+
+        action = AsyncAction()
+        with self.assertRaises(TypeError):
+            RunnableLambda(action)
+        with self.assertRaises(TypeError):
+            RunnableLambda(partial(action, suffix="?"))
+        with self.assertRaises(TypeError):
+            PromptTemplate("{text}") | action
+        chain = PromptTemplate("{text}") | AsyncRunnableLambda(partial(action, suffix="?"))
+        self.assertEqual(await chain.ainvoke({"text": "hello"}), "hello?")
+        with self.assertRaises(TypeError):
+            chain.invoke({"text": "hello"})
+
+    async def test_unexpected_awaitables_are_closed_and_not_forwarded(self):
+        created = []
+        async def deferred(value):
+            return value
+        def bad_sync(value):
+            coroutine = deferred(value)
+            created.append(coroutine)
+            return coroutine
+        with self.assertRaisesRegex(TypeError, "awaitable"):
+            (RunnableLambda(bad_sync) | str).invoke("q")
+        self.assertEqual(inspect.getcoroutinestate(created[-1]), inspect.CORO_CLOSED)
+        async def bad_async(value):
+            coroutine = deferred(value)
+            created.append(coroutine)
+            return coroutine
+        with self.assertRaisesRegex(TypeError, "awaitable"):
+            await AsyncRunnableLambda(bad_async).ainvoke("q")
+        self.assertEqual(inspect.getcoroutinestate(created[-1]), inspect.CORO_CLOSED)
+        with self.assertRaises(TypeError):
+            RunnableLambda(None)
+
     async def test_mixed_chain_and_sync_guard(self):
         async def model(prompt):
             await asyncio.sleep(0)

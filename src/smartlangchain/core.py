@@ -3,6 +3,7 @@ from abc import ABC, abstractmethod
 import asyncio
 from collections.abc import Callable, Iterator, Mapping
 import inspect
+from functools import partial
 from typing import Any
 
 
@@ -76,21 +77,39 @@ def as_runnable(value: Any) -> Runnable:
     raise TypeError("A chain step must be a Runnable or callable")
 
 
+def _is_async_callable(function: Callable) -> bool:
+    if inspect.iscoroutinefunction(function):
+        return True
+    while isinstance(function, partial):
+        function = function.func
+    return inspect.iscoroutinefunction(function) or inspect.iscoroutinefunction(getattr(function, "__call__", None))
+
+
+def _completed_result(value: Any) -> Any:
+    if inspect.isawaitable(value):
+        if inspect.iscoroutine(value):
+            value.close()
+        raise TypeError("Runnable function returned an awaitable instead of a completed result")
+    return value
+
+
 class RunnableLambda(Runnable):
     def __init__(self, function: Callable):
-        if inspect.iscoroutinefunction(function):
+        if not callable(function):
+            raise TypeError("RunnableLambda requires a callable")
+        if _is_async_callable(function):
             raise TypeError("Use AsyncRunnableLambda for async functions")
         self.function = function
 
     def invoke(self, value: Any) -> Any:
-        return self.function(value)
+        return _completed_result(self.function(value))
 
 
 class AsyncRunnableLambda(Runnable):
     """Wrap an async function; it must be invoked through the async interface."""
 
     def __init__(self, function: Callable):
-        if not inspect.iscoroutinefunction(function):
+        if not callable(function) or not _is_async_callable(function):
             raise TypeError("AsyncRunnableLambda requires an async function")
         self.function = function
 
@@ -98,7 +117,7 @@ class AsyncRunnableLambda(Runnable):
         raise TypeError("AsyncRunnableLambda requires ainvoke or abatch")
 
     async def ainvoke(self, value: Any) -> Any:
-        return await self.function(value)
+        return _completed_result(await self.function(value))
 
 
 class Chain(Runnable):

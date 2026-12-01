@@ -140,7 +140,7 @@ async def main():
 asyncio.run(main())
 ```
 
-默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用。
+默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数或带异步 `__call__` 的对象需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用；如果包装的函数意外返回未等待对象，组件会抛出 `TypeError`。
 
 兼容 Chat Completions 的模型可通过同步流式接口逐段输出：
 
