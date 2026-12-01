@@ -1,8 +1,14 @@
-"""Bounded process-local cache for embedding providers."""
+"""In-memory and SQLite caches for embedding providers."""
+from abc import ABC, abstractmethod
 from collections import OrderedDict
+from contextlib import closing
 import hashlib
+import json
 import math
 from numbers import Real
+from os import PathLike, fspath
+from os.path import abspath
+import sqlite3
 from threading import Lock
 
 from .embeddings import Embeddings
@@ -25,7 +31,23 @@ def _vector(value) -> tuple[float, ...]:
     return tuple(result)
 
 
-class InMemoryEmbeddingCache:
+class EmbeddingCache(ABC):
+    """Storage for namespaced document and query embeddings."""
+
+    @abstractmethod
+    def _get_many(self, keys):
+        """Return cached vectors for the provided keys."""
+
+    @abstractmethod
+    def _put_many(self, entries):
+        """Store a validated batch of vectors."""
+
+    @abstractmethod
+    def clear(self):
+        """Remove all entries from the cache."""
+
+
+class InMemoryEmbeddingCache(EmbeddingCache):
     """Thread-safe bounded LRU storage; not persistent and not a security boundary."""
 
     def __init__(self, max_entries: int = 1024):
@@ -61,12 +83,64 @@ class InMemoryEmbeddingCache:
                     self._values.popitem(last=False)
 
 
+class SQLiteEmbeddingCache(EmbeddingCache):
+    """File-backed cache with atomic batch writes and separate connections per operation."""
+
+    def __init__(self, path: str | PathLike[str], *, timeout: float = 5.0):
+        path = fspath(path)
+        if not isinstance(path, str) or not path.strip() or path == ":memory:" or path.startswith("file:"):
+            raise ValueError("path must be a nonempty SQLite file path, not an SQLite URI or :memory:")
+        if isinstance(timeout, bool) or not isinstance(timeout, Real) or not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a positive finite number")
+        self.path, self.timeout = abspath(path), float(timeout)
+        with closing(self._connect()) as connection, connection:
+            connection.execute("""CREATE TABLE IF NOT EXISTS smartlangchain_embedding_cache (
+                namespace TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                digest TEXT NOT NULL,
+                vector TEXT NOT NULL,
+                PRIMARY KEY (namespace, kind, digest)
+            )""")
+
+    def _connect(self):
+        return sqlite3.connect(self.path, timeout=self.timeout)
+
+    def __len__(self) -> int:
+        with closing(self._connect()) as connection:
+            return connection.execute("SELECT COUNT(*) FROM smartlangchain_embedding_cache").fetchone()[0]
+
+    def clear(self) -> None:
+        with closing(self._connect()) as connection, connection:
+            connection.execute("DELETE FROM smartlangchain_embedding_cache")
+
+    def _get_many(self, keys):
+        found = {}
+        with closing(self._connect()) as connection:
+            for key in keys:
+                row = connection.execute(
+                    "SELECT vector FROM smartlangchain_embedding_cache WHERE namespace = ? AND kind = ? AND digest = ?",
+                    key).fetchone()
+                if row is not None:
+                    try:
+                        found[key] = _vector(json.loads(row[0]))
+                    except (TypeError, ValueError, OverflowError) as exc:
+                        raise ValueError("Invalid embedding cache entry") from exc
+        return found
+
+    def _put_many(self, entries):
+        rows = [(*key, json.dumps(value, allow_nan=False)) for key, value in entries.items()]
+        with closing(self._connect()) as connection, connection:
+            connection.executemany(
+                "INSERT OR REPLACE INTO smartlangchain_embedding_cache (namespace, kind, digest, vector) "
+                "VALUES (?, ?, ?, ?)", rows)
+
+
 class CachedEmbeddings(Embeddings):
     """Cache document and query embeddings separately under a caller-chosen namespace."""
 
-    def __init__(self, embeddings: Embeddings, cache: InMemoryEmbeddingCache, *, namespace: str):
-        if not isinstance(embeddings, Embeddings) or not isinstance(cache, InMemoryEmbeddingCache):
-            raise TypeError("embeddings and cache must be Embeddings and InMemoryEmbeddingCache")
+    def __init__(self, embeddings: Embeddings, cache: EmbeddingCache, *, namespace: str):
+        if not isinstance(embeddings, Embeddings) or not isinstance(cache, EmbeddingCache):
+            raise TypeError("embeddings and cache must be Embeddings and EmbeddingCache")
         if not isinstance(namespace, str) or not namespace.strip():
             raise ValueError("namespace must be a nonempty string")
         self.embeddings, self.cache, self.namespace = embeddings, cache, namespace
