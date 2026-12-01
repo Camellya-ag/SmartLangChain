@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from .core import Runnable, as_runnable
+from .exceptions import APIHTTPError
 
 
 def _finite_number(value: Real, name: str, minimum: float) -> float:
@@ -26,7 +27,7 @@ class RunnableWithRetry(Runnable):
 
     def __init__(self, runnable: Runnable, *, retry_exceptions: tuple[type[Exception], ...],
                  max_attempts: int = 3, initial_delay: float = 0, backoff: float = 2,
-                 max_delay: float = 30):
+                 max_delay: float = 30, respect_retry_after: bool = False):
         self.runnable = as_runnable(runnable)
         if (not isinstance(retry_exceptions, tuple) or not retry_exceptions
                 or any(not isinstance(error, type) or not issubclass(error, Exception) for error in retry_exceptions)):
@@ -38,18 +39,31 @@ class RunnableWithRetry(Runnable):
         self.max_delay = _finite_number(max_delay, "max_delay", 0)
         if self.initial_delay > self.max_delay:
             raise ValueError("initial_delay must not exceed max_delay")
+        if not isinstance(respect_retry_after, bool):
+            raise TypeError("respect_retry_after must be a bool")
         self.retry_exceptions, self.max_attempts = retry_exceptions, max_attempts
+        self.respect_retry_after = respect_retry_after
+
+    def _wait(self, error: Exception, delay: float) -> float | None:
+        if self.respect_retry_after and isinstance(error, APIHTTPError) and error.retry_after is not None:
+            if error.retry_after > self.max_delay:
+                return None
+            return max(delay, error.retry_after)
+        return delay
 
     def invoke(self, value: Any) -> Any:
         delay = self.initial_delay
         for attempt in range(self.max_attempts):
             try:
                 return self.runnable.invoke(value)
-            except self.retry_exceptions:
+            except self.retry_exceptions as exc:
                 if attempt == self.max_attempts - 1:
                     raise
-                if delay:
-                    time.sleep(delay)
+                wait = self._wait(exc, delay)
+                if wait is None:
+                    raise
+                if wait:
+                    time.sleep(wait)
                 delay = min(delay * self.backoff, self.max_delay)
         raise AssertionError("unreachable")
 
@@ -58,11 +72,14 @@ class RunnableWithRetry(Runnable):
         for attempt in range(self.max_attempts):
             try:
                 return await self.runnable.ainvoke(value)
-            except self.retry_exceptions:
+            except self.retry_exceptions as exc:
                 if attempt == self.max_attempts - 1:
                     raise
-                if delay:
-                    await asyncio.sleep(delay)
+                wait = self._wait(exc, delay)
+                if wait is None:
+                    raise
+                if wait:
+                    await asyncio.sleep(wait)
                 delay = min(delay * self.backoff, self.max_delay)
         raise AssertionError("unreachable")
 
@@ -81,9 +98,12 @@ class RunnableWithRetry(Runnable):
                     if close:
                         close()
                 return
-            except self.retry_exceptions:
+            except self.retry_exceptions as exc:
                 if emitted or attempt == self.max_attempts - 1:
                     raise
-                if delay:
-                    time.sleep(delay)
+                wait = self._wait(exc, delay)
+                if wait is None:
+                    raise
+                if wait:
+                    time.sleep(wait)
                 delay = min(delay * self.backoff, self.max_delay)
