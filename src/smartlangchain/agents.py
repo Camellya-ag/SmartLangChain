@@ -215,13 +215,24 @@ class ToolAgent(Runnable):
         except Exception as exc:
             if self.tool_error_handler is None:
                 raise
-            details = ToolExecutionRequest(call.id, call.name, _readonly_arguments(request["arguments"]))
-            result = self.tool_error_handler(details, exc)
-            if not isinstance(result, str):
-                if inspect.iscoroutine(result):
-                    result.close()
-                raise TypeError("tool_error_handler must return a string")
-            return result
+            return self._handle_tool_error(call, request, exc)
+
+    def _handle_tool_error(self, call, request, exc):
+        details = ToolExecutionRequest(call.id, call.name, _readonly_arguments(request["arguments"]))
+        result = self.tool_error_handler(details, exc)
+        if not isinstance(result, str):
+            if inspect.iscoroutine(result):
+                result.close()
+            raise TypeError("tool_error_handler must return a string")
+        return result
+
+    async def _aexecute_tool(self, call, request):
+        try:
+            return await self.tools.ainvoke(request)
+        except Exception as exc:
+            if self.tool_error_handler is None:
+                raise
+            return await asyncio.to_thread(self._handle_tool_error, call, request, exc)
 
     @staticmethod
     def _append_calls(messages, turn, prepared) -> None:
@@ -243,6 +254,7 @@ class ToolAgent(Runnable):
             prepared = self._prepare_calls(turn, seen_ids, count, round_index)
             if not prepared:
                 return turn.content
+            self.tools.ensure_synchronous([request for _, request in prepared])
             self._check_policy(prepared)
             self._append_calls(messages, turn, prepared)
             for call, request in prepared:
@@ -264,7 +276,7 @@ class ToolAgent(Runnable):
                 await asyncio.to_thread(self._check_policy, prepared)
             self._append_calls(messages, turn, prepared)
             for call, request in prepared:
-                result = await asyncio.to_thread(self._execute_tool, call, request)
+                result = await self._aexecute_tool(call, request)
                 self._append_result(messages, call, result)
             count += len(prepared)
         raise RuntimeError("Agent reached max_rounds")

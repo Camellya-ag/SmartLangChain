@@ -21,7 +21,7 @@ from .output_parsers import JsonOutputParser, OutputParserError, StringOutputPar
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever
 from .retry import RunnableWithRetry
-from .tools import Tool, ToolRegistry
+from .tools import AsyncTool, Tool, ToolRegistry
 from .tracing import TraceEvent, TracedRunnable
 from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorStoreRetriever
 
@@ -29,7 +29,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "TextSplitter", "FakeChatModel", "OpenAICompatibleChatModel",
            "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
-           "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
+           "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "AsyncTool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",

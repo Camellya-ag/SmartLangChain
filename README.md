@@ -18,7 +18,7 @@
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **CachedEmbeddings**：按模型命名空间缓存文档和查询向量，减少重复计算。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
-- **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
+- **Tool / AsyncTool / ToolRegistry**：把带类型标注的同步或异步函数封装为工具，校验参数并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 - **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
 - **RetrievalQA / ConversationalRetrievalQA**：组合检索器、提示词和模型，支持返回参考文档与多轮追问改写。
@@ -228,6 +228,8 @@ print(registry.invoke({"name": "add", "arguments": {"a": 2, "b": 3}}))  # 5
 
 工具支持 `str`、`int`、`float`、`bool` 和这些基础类型的列表（如 `list[str]`），参数须具名；缺失、额外或类型错误的参数会在执行前报错。列表参数及默认列表会在执行前复制，避免工具修改调用方数据或共享默认值。工具自身的异常会向上传播。工具函数在当前进程以调用方权限运行，不提供沙箱。注册表只分发显式注册的工具。
 
+原生异步函数可使用 `AsyncTool`，通过 `await registry.ainvoke({...})` 或 `await agent.ainvoke(...)` 调用；同一注册表可混合同步和异步工具。同步 Agent 遇到包含异步工具的批次会在执行该批任何工具之前报错。异步 Agent 顺序等待工具，原生异步工具的取消行为由其自身实现；同步工具仍在线程中运行。
+
 `ToolAgent` 可连接兼容 Chat Completions 工具调用的服务：
 
 ```python
@@ -259,7 +261,7 @@ agent = ToolAgent(model, registry, tool_policy=allow_small_additions)
 
 回调在整批工具名称和参数验证完成后、任何工具执行前被调用一次；收到只读参数（包含函数的默认值，列表以元组呈现），必须明确返回 `True` 才会执行整批，返回 `False` 会抛出 `ToolExecutionDenied`。非布尔结果或回调异常会中止执行。此接口提供同步程序决策，不提供可恢复的人工审批或沙箱；先前批次已经发生的副作用不会回滚。
 
-`ToolAgent.ainvoke` 会在模型、策略和各工具调用之间等待；取消在等待时生效后，不会继续调度后续工具。默认模型、策略和工具在工作线程中运行，已经提交或正在运行的同步调用无法被强行停止，仍可能产生副作用；取消不是事务回滚。自定义 `ToolCallingModel` 可实现原生异步 `acomplete`，但必须自行保证取消语义。
+`ToolAgent.ainvoke` 会在模型、策略和各工具调用之间等待；取消在等待时生效后，不会继续调度后续工具。默认模型、同步策略和同步工具在工作线程中运行，已经提交或正在运行的同步调用无法被强行停止，仍可能产生副作用；取消不是事务回滚。自定义 `ToolCallingModel` 可实现原生异步 `acomplete`，但必须自行保证取消语义。
 
 Agent 可使用现有会话记忆包装器保存多轮对话：
 

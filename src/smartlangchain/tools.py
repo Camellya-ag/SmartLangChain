@@ -1,5 +1,6 @@
 """Explicit, typed function tools and dispatch without automatic model execution."""
 import inspect
+import asyncio
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -24,8 +25,7 @@ class Tool(Runnable):
     """Wrap a synchronous function with explicitly typed JSON arguments."""
 
     def __init__(self, function: Callable, *, name: str | None = None, description: str | None = None):
-        if not callable(function) or inspect.iscoroutinefunction(function) or inspect.isgeneratorfunction(function):
-            raise TypeError("Tool requires a synchronous function")
+        self._validate_function(function)
         self.name = name if name is not None else getattr(function, "__name__", "")
         if not isinstance(self.name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.name):
             raise ValueError("Tool name must contain 1-64 ASCII letters, digits, underscores or hyphens")
@@ -52,6 +52,12 @@ class Tool(Runnable):
             if parameter.default is not inspect.Parameter.empty and not _matches_type(parameter.default, annotation):
                 raise TypeError(f"Default for {parameter.name!r} does not match its annotation")
             self._types[parameter.name] = annotation
+
+    @staticmethod
+    def _validate_function(function: Callable) -> None:
+        if (not callable(function) or inspect.iscoroutinefunction(function) or inspect.isgeneratorfunction(function)
+                or inspect.isasyncgenfunction(function)):
+            raise TypeError("Tool requires a synchronous function")
 
     def to_schema(self) -> dict[str, Any]:
         """Return a fresh chat-completions-style function schema."""
@@ -83,6 +89,21 @@ class Tool(Runnable):
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
         return self.function(**self.validate_arguments(value))
+
+
+class AsyncTool(Tool):
+    """Wrap an async function; call it through the async interface."""
+
+    @staticmethod
+    def _validate_function(function: Callable) -> None:
+        if not inspect.iscoroutinefunction(function):
+            raise TypeError("AsyncTool requires an async function")
+
+    def invoke(self, value: Mapping[str, Any]) -> Any:
+        raise TypeError("AsyncTool requires ainvoke")
+
+    async def ainvoke(self, value: Mapping[str, Any]) -> Any:
+        return await self.function(**self.validate_arguments(value))
 
 
 class ToolRegistry(Runnable):
@@ -118,3 +139,17 @@ class ToolRegistry(Runnable):
     def invoke(self, value: Mapping[str, Any]) -> Any:
         prepared = self.prepare(value)
         return self._tools[prepared["name"]].invoke(prepared["arguments"])
+
+    def ensure_synchronous(self, calls: list[Mapping[str, Any]]) -> None:
+        """Reject a batch containing async-only tools before any execution."""
+        for call in calls:
+            prepared = self.prepare(call)
+            if isinstance(self._tools[prepared["name"]], AsyncTool):
+                raise TypeError("AsyncTool requires ainvoke")
+
+    async def ainvoke(self, value: Mapping[str, Any]) -> Any:
+        prepared = self.prepare(value)
+        tool = self._tools[prepared["name"]]
+        if isinstance(tool, AsyncTool):
+            return await tool.ainvoke(prepared["arguments"])
+        return await asyncio.to_thread(self.invoke, prepared)
