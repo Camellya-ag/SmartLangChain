@@ -75,6 +75,26 @@ class RetrievalQATest(unittest.TestCase):
 
 
 class AsyncRetrievalQATest(unittest.IsolatedAsyncioTestCase):
+    async def test_blank_documents_are_skipped_without_context_budget(self):
+        def forbidden(_):
+            raise AssertionError("prompt or model must not run without usable documents")
+
+        chain = RetrievalQA(lambda _: [Document(""), Document(" \n", {"source": "blank"})],
+                            forbidden, prompt=forbidden)
+        expected = {"answer": chain.no_documents_answer, "documents": []}
+        self.assertEqual(chain.invoke("q"), expected)
+        self.assertEqual(await chain.ainvoke("q"), expected)
+        expected_events = [{"type": "sources", "documents": []},
+                           {"type": "delta", "text": chain.no_documents_answer}, {"type": "end"}]
+        self.assertEqual(list(chain.stream_events("q")), expected_events)
+        self.assertEqual([event async for event in chain.astream_events("q")], expected_events)
+
+        chain = RetrievalQA(lambda _: [Document("  "), Document("内容", {"source": "useful"})],
+                            FakeChatModel(lambda prompt: prompt), prompt=PromptTemplate("{context}"))
+        result = chain.invoke("q")
+        self.assertEqual(result["answer"], "[1] 内容")
+        self.assertEqual([doc.metadata["source"] for doc in result["documents"]], ["useful"])
+
     async def test_shared_retriever_documents_are_isolated_across_interfaces(self):
         document = Document("原始资料", {"source": "guide", "tags": ["original"]})
         chain = RetrievalQA(lambda _: [document], FakeChatModel(lambda prompt: prompt),

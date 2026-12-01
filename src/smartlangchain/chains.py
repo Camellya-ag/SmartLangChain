@@ -100,7 +100,7 @@ class RetrievalQA(Runnable):
 
     def _limit_documents(self, documents: list[Document]) -> list[Document]:
         if self.max_context_chars is None:
-            return documents
+            return [doc for doc in documents if doc.text.strip()]
         selected: list[Document] = []
         used = 0
         for doc in documents:
