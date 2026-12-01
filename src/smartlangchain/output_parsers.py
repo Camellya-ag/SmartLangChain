@@ -1,6 +1,7 @@
 """Parsers for text returned by models."""
 import json
-from collections.abc import Iterator
+import math
+from collections.abc import Iterator, Mapping
 from typing import Any
 from .core import Runnable
 
@@ -24,3 +25,72 @@ class StringOutputParser(Runnable):
 class JsonOutputParser(Runnable):
     def invoke(self, value: str) -> Any:
         return json.loads(value)
+
+
+class OutputParserError(ValueError):
+    """Model output did not conform to the configured structure."""
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key")
+        result[key] = value
+    return result
+
+
+def _invalid_json_constant(value):
+    raise ValueError("invalid JSON constant")
+
+
+class StructuredOutputParser(Runnable):
+    """Validate a JSON object with primitive fields and no extra keys."""
+
+    _TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
+
+    def __init__(self, fields: Mapping[str, type], *, optional: tuple[str, ...] = ()):
+        if not isinstance(fields, Mapping) or not fields:
+            raise ValueError("fields must be a nonempty mapping")
+        self._fields = dict(fields)
+        if any(not isinstance(name, str) or not name for name in self._fields):
+            raise ValueError("field names must be nonempty strings")
+        if any(not any(field_type is supported for supported in self._TYPES) for field_type in self._fields.values()):
+            raise TypeError("field types must be str, int, float, or bool")
+        if not isinstance(optional, tuple) or not all(isinstance(name, str) for name in optional):
+            raise TypeError("optional must be a tuple of field names")
+        if len(set(optional)) != len(optional) or not set(optional) <= set(self._fields):
+            raise ValueError("optional fields must be unique and declared in fields")
+        self._required = tuple(name for name in self._fields if name not in optional)
+
+    def json_schema(self) -> dict[str, Any]:
+        return {"type": "object", "properties": {name: {"type": self._TYPES[field_type]}
+                                                 for name, field_type in self._fields.items()},
+                "required": list(self._required), "additionalProperties": False}
+
+    def format_instructions(self) -> str:
+        """Return a JSON Schema description suitable for inclusion in a prompt."""
+        return "仅返回符合以下 JSON Schema 的 JSON 对象：\n" + json.dumps(self.json_schema(), ensure_ascii=False)
+
+    def invoke(self, value: str) -> dict[str, Any]:
+        if not isinstance(value, str):
+            raise TypeError("StructuredOutputParser expects a string")
+        try:
+            parsed = json.loads(value, object_pairs_hook=_unique_json_object, parse_constant=_invalid_json_constant)
+        except (ValueError, RecursionError):
+            raise OutputParserError("Invalid JSON object") from None
+        if not isinstance(parsed, dict):
+            raise OutputParserError("Expected a JSON object")
+        if not set(self._required) <= set(parsed):
+            raise OutputParserError("Missing required fields")
+        if not set(parsed) <= set(self._fields):
+            raise OutputParserError("Unexpected fields")
+        for name, item in parsed.items():
+            expected = self._fields[name]
+            if expected is float:
+                valid = type(item) in (int, float) and (type(item) is int or math.isfinite(item))
+            else:
+                valid = type(item) is expected
+            if not valid:
+                raise OutputParserError(f"Invalid type for field {name!r}")
+        return parsed

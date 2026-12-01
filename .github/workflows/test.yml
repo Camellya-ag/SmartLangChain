@@ -29,3 +29,4 @@ jobs:
       - run: python examples/evaluate_retrieval.py
       - run: python examples/embedding_cache.py
       - run: python examples/routing.py
+      - run: python examples/structured_output.py

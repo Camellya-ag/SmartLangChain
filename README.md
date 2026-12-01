@@ -8,7 +8,7 @@
 - **RunnableBranch / RunnableAssign / RunnablePassthrough**：条件路由、计算并追加字典字段、原样传递数据。
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
-- **Output Parser**：文本与 JSON 解析。
+- **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
@@ -47,6 +47,7 @@ python examples/hybrid_retrieval.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
+python examples/structured_output.py
 python -m unittest discover -s tests -v
 ```
 
@@ -71,6 +72,19 @@ print(pipeline.invoke({"question": "如何检索文档？"}))
 ```
 
 分支按顺序检查并执行第一个为 `True` 的条件，否则执行默认分支；条件必须返回布尔值。赋值组件保留原字段，拒绝覆盖已有键；各计算函数应将输入视为只读。同步字段计算依次执行，异步字段计算并发执行；计算失败不会返回结果，但已发生的函数副作用不会回滚。`RunnablePassthrough` 原样传递数据，也可在流式链中逐块透传。
+
+模型需要返回固定字段时，可使用结构化输出解析器：
+
+```python
+from smartlangchain import FakeChatModel, PromptTemplate, StructuredOutputParser
+
+parser = StructuredOutputParser({"name": str, "count": int, "ready": bool}, optional=("count",))
+chain = PromptTemplate("提取：{text}\n{instructions}") | FakeChatModel('{"name":"检索","ready":true}') | parser
+result = chain.invoke({"text": "检索已就绪", "instructions": parser.format_instructions()})
+print(result["name"])
+```
+
+解析器要求完整 JSON 对象，只支持 `str`、`int`、`float` 和 `bool` 顶层字段；拒绝重复键、额外字段、类型不符和非有限数字，失败时抛出 `OutputParserError`。可选字段允许缺省，但不允许用 `null` 代替。数值字段 `float` 同时接受 JSON 整数和浮点数，不会自动把字符串转换为数字。流式链会先缓冲完整文本再解析；生成提示不保证模型一定遵循格式，也不验证内容真实性或业务约束。普通 `JsonOutputParser` 仍保留原有行为。
 
 异步链可以混合同步组件与原生 async 函数：
 

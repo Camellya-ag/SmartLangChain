@@ -13,7 +13,7 @@ from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
 from .models import FakeChatModel, OpenAICompatibleChatModel
-from .output_parsers import JsonOutputParser, StringOutputParser
+from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import EnsembleRetriever, InMemoryRetriever
 from .tools import Tool, ToolRegistry
@@ -31,4 +31,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
            "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
-           "RunnableAssign", "RunnablePassthrough"]
+           "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser"]
