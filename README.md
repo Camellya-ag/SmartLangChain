@@ -50,6 +50,7 @@ python examples/embedding_cache.py
 python examples/routing.py
 python examples/structured_output.py
 python examples/retry.py
+python examples/streaming_rag.py
 python -m unittest discover -s tests -v
 ```
 
@@ -304,6 +305,8 @@ for document in result["documents"]:
 ```
 
 返回的 `documents` 与提示中的 `[1]`、`[2]` 按顺序对应，但模型不一定会正确引用来源，需要应用自行验证。没有检索结果时返回固定提示且不会调用模型；向量检索应按实际情况设置 `min_score`，否则低相关性文档也可能被返回。默认提示要求模型把参考资料当作数据，这不能保证抵御提示注入。支持通过 `prompt=` 自定义提示、通过 `ainvoke` 组合异步组件；离线完整示例见 `examples/retrieval_qa.py`。
+
+使用 `qa.stream_events(question)` 可同步接收 `sources`（文档列表）、若干 `delta`（文本分块）以及最后的 `end` 事件；没有检索结果时同样返回空来源和固定提示。调用方应完整消费或显式关闭迭代器，只有收到 `end` 才表示流程正常完成，出错时之前显示的文本可能不完整。来源文档可能包含本地路径等敏感元数据，应按需脱敏。此接口目前不与多轮记忆或异步流直接组合；原有 `qa.stream` 保持单次返回完整结果的行为。离线示例见 `examples/streaming_rag.py`。
 
 需要处理多轮追问时，可以让改写组件利用历史生成独立的检索问题，并通过记忆包装器保存回答：
 

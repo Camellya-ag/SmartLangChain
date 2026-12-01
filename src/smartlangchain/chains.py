@@ -1,6 +1,7 @@
 """Higher-level chains built from the core components."""
 from typing import Any
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from copy import deepcopy
 
 from .core import Runnable, as_runnable
 from .documents import Document
@@ -59,6 +60,26 @@ class RetrievalQA(Runnable):
             return {"answer": self.no_documents_answer, "documents": []}
         prompt = self.prompt.invoke(self._prompt_input(question, documents))
         return {"answer": self._answer(self.model.invoke(prompt)), "documents": documents}
+
+    def stream_events(self, value: str) -> Iterator[dict[str, Any]]:
+        """Yield sources, answer text deltas, and an end event only on success."""
+        question = self._question(value)
+        documents = self._documents(self.retriever.invoke(question))
+        prompt_input = self._prompt_input(question, documents) if documents else None
+        yield {"type": "sources", "documents": deepcopy(documents)}
+        if not documents:
+            yield {"type": "delta", "text": self.no_documents_answer}
+        else:
+            prompt = self.prompt.invoke(prompt_input)
+            chunks = iter(self.model.stream(prompt))
+            try:
+                for chunk in chunks:
+                    yield {"type": "delta", "text": self._answer(chunk)}
+            finally:
+                close = getattr(chunks, "close", None)
+                if close:
+                    close()
+        yield {"type": "end"}
 
     async def ainvoke(self, value: str) -> dict[str, Any]:
         question = self._question(value)

@@ -31,3 +31,4 @@ jobs:
       - run: python examples/routing.py
       - run: python examples/structured_output.py
       - run: python examples/retry.py
+      - run: python examples/streaming_rag.py
