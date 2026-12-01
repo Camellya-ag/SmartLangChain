@@ -85,7 +85,7 @@ class RetrievalQA(Runnable):
     def _documents(value: Any) -> list[Document]:
         if not isinstance(value, list) or not all(isinstance(doc, Document) and isinstance(doc.text, str) for doc in value):
             raise TypeError("retriever must return a list of Documents with string text")
-        return value
+        return deepcopy(value)
 
     @staticmethod
     def _answer(value: Any) -> str:

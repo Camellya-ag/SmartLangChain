@@ -75,6 +75,28 @@ class RetrievalQATest(unittest.TestCase):
 
 
 class AsyncRetrievalQATest(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_retriever_documents_are_isolated_across_interfaces(self):
+        document = Document("原始资料", {"source": "guide", "tags": ["original"]})
+        chain = RetrievalQA(lambda _: [document], FakeChatModel(lambda prompt: prompt),
+                            prompt=PromptTemplate("{context}"))
+        result = chain.invoke("q")
+        result["documents"][0].text = "changed"
+        result["documents"][0].metadata["tags"].append("changed")
+        async_result = await chain.ainvoke("q")
+        async_result["documents"][0].metadata["tags"].append("async")
+        events = chain.stream_events("q")
+        sources = next(events)
+        sources["documents"][0].text = "stream changed"
+        self.assertEqual(next(events)["text"], "[1] 原始资料")
+        events.close()
+        async_events = chain.astream_events("q")
+        async_sources = await anext(async_events)
+        async_sources["documents"][0].text = "async stream changed"
+        self.assertEqual((await anext(async_events))["text"], "[1] 原始资料")
+        await async_events.aclose()
+        self.assertEqual(document, Document("原始资料", {"source": "guide", "tags": ["original"]}))
+        self.assertEqual(chain.invoke("q")["answer"], "[1] 原始资料")
+
     async def test_budget_skips_whitespace_only_excerpt_across_interfaces(self):
         documents = [Document("  重要内容", {"source": "first", "start": 3}),
                      Document("内容", {"source": "second", "start": 5})]
