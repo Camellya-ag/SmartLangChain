@@ -217,7 +217,7 @@ asyncio.run(main())
 
 默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数或带异步 `__call__` 的对象需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用；如果包装的函数意外返回未等待对象，组件会抛出 `TypeError`。
 
-自定义组件可实现 `async def astream(self, value)` 逐块输出，并用 `async for` 消费链的 `astream`；离线示例见 `examples/async_streaming.py`。`StringOutputParser` 和 `RunnablePassthrough` 逐块传递；其他组件默认先缓冲全部输入，多块输入仅支持拼接字符串，空流不会调用下游。之后调用组件的 `astream`，其默认实现通过 `ainvoke` 返回一个完整结果。`RunnableWithRetry` 和 `RunnableWithFallbacks` 会透传其内部组件的异步流。默认异步流不会调用同步 `stream`，因此现有 HTTP 模型的 `astream` 暂时返回完整结果，并不实现网络流式输出。提前退出时应显式调用 `await stream.aclose()`（或使用 `contextlib.aclosing`）；关闭、失败和取消会向上游传递。取消无法强制停止已在线程中运行的同步工作。
+自定义组件可实现 `async def astream(self, value)` 逐块输出，并用 `async for` 消费链的 `astream`；离线示例见 `examples/async_streaming.py`。`StringOutputParser` 和 `RunnablePassthrough` 逐块传递；其他组件默认先缓冲全部输入，多块输入仅支持拼接字符串，空流不会调用下游。之后调用组件的 `astream`，其默认实现通过 `ainvoke` 返回一个完整结果。`RunnableWithRetry` 和 `RunnableWithFallbacks` 会透传其内部组件的异步流。提前退出时应显式调用 `await stream.aclose()`（或使用 `contextlib.aclosing`）；关闭、失败和取消会向上游传递。取消无法强制停止已在线程中运行的同步工作。
 
 `RunnableBranch` 会异步判断条件，再透传所选分支的异步流；`TracedRunnable` 也保留分块，并用 `astream` 或 `atransform` 作为追踪事件的操作名。异步流正常完成、失败或提前关闭时分别报告 `end`、`error` 或 `cancelled`。
 
@@ -234,7 +234,7 @@ with closing(chain.stream({"topic": "流式输出"})) as chunks:
         print(chunk, end="", flush=True)
 ```
 
-请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；JSON 解析器和 Agent 不提供逐块输出。该模型适配器尚不支持原生异步网络流或流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
+请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。`model.astream(...)` 也能逐块输出：它在线程中读取同步 HTTP 流，不会阻塞事件循环；取消时正在进行的阻塞读取无法立即停止，读取返回或超时后连接才会关闭。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；JSON 解析器和 Agent 不提供逐块输出。该模型适配器尚不支持原生异步网络流或流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
 
 可按需包装要观察的组件，不改变原链接口：
 

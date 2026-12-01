@@ -1,9 +1,10 @@
 """Minimal model adapters; no SDK dependency is required."""
+import asyncio
 import json
 import threading
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from ._http import json_post_request, raise_http_error
 from .core import Runnable, _completed_result, _is_async_callable
 from .exceptions import APIConnectionError, ModelResponseError
@@ -167,6 +168,45 @@ class OpenAICompatibleChatModel(Runnable):
             raise_http_error(exc, "Model")
         except (urllib.error.URLError, TimeoutError) as exc:
             raise APIConnectionError("Could not reach model API") from exc
+
+    async def astream(self, value: str | list[Message]) -> AsyncIterator[str]:
+        """Read the synchronous HTTP stream in worker threads without blocking the event loop."""
+        iterator = self.stream(value)
+        lock = threading.Lock()
+        state = {"reading": False, "stopped": False}
+        sentinel = object()
+
+        def advance():
+            try:
+                return next(iterator, sentinel)
+            finally:
+                with lock:
+                    try:
+                        if state["stopped"]:
+                            iterator.close()
+                    finally:
+                        state["reading"] = False
+
+        def consume_result(task):
+            if not task.cancelled():
+                task.exception()
+
+        try:
+            while True:
+                with lock:
+                    state["reading"] = True
+                task = asyncio.create_task(asyncio.to_thread(advance))
+                task.add_done_callback(consume_result)
+                chunk = await asyncio.shield(task)
+                if chunk is sentinel:
+                    break
+                yield chunk
+        finally:
+            with lock:
+                state["stopped"] = True
+                close_now = not state["reading"]
+            if close_now:
+                await asyncio.to_thread(iterator.close)
 
 
 def _sse_data(response) -> Iterator[str]:
