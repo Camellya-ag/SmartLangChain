@@ -11,6 +11,7 @@ from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
 from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExample, RetrievalReport
 from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError,
                          APIServerError, ModelResponseError)
+from .fallbacks import RunnableWithFallbacks
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
@@ -35,6 +36,6 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
            "EnsembleRetriever", "BM25Retriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
-           "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry",
+           "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry", "RunnableWithFallbacks",
            "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError",
            "ModelResponseError", "ChatGenerationOptions"]
