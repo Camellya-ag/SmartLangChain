@@ -222,15 +222,19 @@ class RerankingRetriever(Runnable):
             raise TypeError("retriever must return a list of Documents with string text")
         return deepcopy(value)
 
-    def _rank(self, documents: list[Document], scores: list[Any]) -> list[Document]:
+    def _rank(self, documents: list[Document], scores: list[Any]) -> list[tuple[Document, float]]:
         if len(scores) != len(documents):
             raise ValueError("scorer must return one score per document")
         ranked = [(self._score(score), index) for index, score in enumerate(scores)]
         ranked.sort(key=lambda item: (-item[0], item[1]))
-        return [documents[index] for score, index in ranked
+        return [(documents[index], score) for score, index in ranked
                 if self.min_score is None or score >= self.min_score][:self.k]
 
     def invoke(self, value: str) -> list[Document]:
+        return [document for document, _ in self.invoke_with_scores(value)]
+
+    def invoke_with_scores(self, value: str) -> list[tuple[Document, float]]:
+        """Return ranked document snapshots and their scores from one scoring pass."""
         question = self._question(value)
         documents = self._documents(self.retriever.invoke(question))
         if not documents:
@@ -239,6 +243,10 @@ class RerankingRetriever(Runnable):
         return self._rank(documents, self.scorer.batch(inputs))
 
     async def ainvoke(self, value: str) -> list[Document]:
+        return [document for document, _ in await self.ainvoke_with_scores(value)]
+
+    async def ainvoke_with_scores(self, value: str) -> list[tuple[Document, float]]:
+        """Return scored documents using the async retriever and scorer."""
         question = self._question(value)
         documents = self._documents(await self.retriever.ainvoke(question))
         if not documents:

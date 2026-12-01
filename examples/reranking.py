@@ -7,5 +7,5 @@ retriever = InMemoryRetriever(documents, k=2)
 reranker = RerankingRetriever(retriever, lambda item: float("向量" in item["document"].text), k=2)
 
 if __name__ == "__main__":
-    for document in reranker.invoke("检索器查找资料"):
-        print(document.metadata["source"], document.text)
+    for document, score in reranker.invoke_with_scores("检索器查找资料"):
+        print(document.metadata["source"], f"score={score:.1f}", document.text)
