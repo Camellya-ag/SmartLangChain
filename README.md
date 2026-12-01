@@ -349,6 +349,8 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 欢迎通过 Issue 讨论设计或提交 Pull Request。请先运行上述测试，补充必要测试并保持示例和文档一致。具体许可见 [LICENSE](LICENSE)。
 
+发布前可执行 `python scripts/verify_wheel.py`：脚本在临时目录构建 wheel，建立独立虚拟环境，验证从安装包导入并运行测试。构建隔离环境可能需要下载构建依赖；脚本不会发布到包仓库。
+
 ## 后续方向
 
 项目将逐步探索异步流式执行、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
