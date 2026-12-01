@@ -99,8 +99,11 @@ class RetrievalQA(Runnable):
             remaining = self.max_context_chars - used - len(prefix)
             if remaining <= 0:
                 break
+            text = doc.text[:remaining]
+            if not text.strip():
+                continue
             excerpt = deepcopy(doc)
-            excerpt.text = doc.text[:remaining]
+            excerpt.text = text
             selected.append(excerpt)
             used += len(prefix) + len(excerpt.text)
             if len(excerpt.text) < len(doc.text):

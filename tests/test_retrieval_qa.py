@@ -75,6 +75,37 @@ class RetrievalQATest(unittest.TestCase):
 
 
 class AsyncRetrievalQATest(unittest.IsolatedAsyncioTestCase):
+    async def test_budget_skips_whitespace_only_excerpt_across_interfaces(self):
+        documents = [Document("  重要内容", {"source": "first", "start": 3}),
+                     Document("内容", {"source": "second", "start": 5})]
+        chain = RetrievalQA(RunnableLambda(lambda _: documents), FakeChatModel(lambda prompt: prompt),
+                            prompt=PromptTemplate("{context}"), max_context_chars=6)
+        result = chain.invoke("q")
+        self.assertEqual(result["answer"], "[1] 内容")
+        self.assertEqual(result["documents"], [documents[1]])
+        self.assertEqual(await chain.ainvoke("q"), result)
+        events = list(chain.stream_events("q"))
+        self.assertEqual(events[0]["documents"], result["documents"])
+        self.assertEqual("".join(event["text"] for event in events if event["type"] == "delta"), result["answer"])
+        self.assertEqual(documents[0].text, "  重要内容")
+        later = RetrievalQA(RunnableLambda(lambda _: [Document("甲"), Document("  重要"), Document("乙")]),
+                            FakeChatModel(lambda prompt: prompt), prompt=PromptTemplate("{context}"),
+                            max_context_chars=13)
+        self.assertEqual(later.invoke("q")["answer"], "[1] 甲\n\n[2] 乙")
+
+    async def test_budget_with_no_usable_excerpt_skips_model(self):
+        def forbidden(_):
+            raise AssertionError("model or prompt must not run")
+
+        chain = RetrievalQA(RunnableLambda(lambda _: [Document("  非空")]), RunnableLambda(forbidden),
+                            prompt=RunnableLambda(forbidden), max_context_chars=6)
+        expected = {"answer": chain.no_documents_answer, "documents": []}
+        self.assertEqual(chain.invoke("q"), expected)
+        self.assertEqual(await chain.ainvoke("q"), expected)
+        self.assertEqual(list(chain.stream_events("q")), [{"type": "sources", "documents": []},
+                                                          {"type": "delta", "text": chain.no_documents_answer},
+                                                          {"type": "end"}])
+
     async def test_context_budget_async(self):
         chain = RetrievalQA(RunnableLambda(lambda _: [Document("中文资料")]),
                             FakeChatModel(lambda prompt: prompt),
