@@ -9,7 +9,7 @@
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
-- **Embeddings / InMemoryVectorStore**：可替换的向量化接口、内存余弦相似度检索和离线哈希示例。
+- **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 
@@ -115,6 +115,25 @@ print(retriever.invoke("检索文档"))
 ```
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引只保存在内存，使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
+
+也可以使用兼容 [Embeddings API](https://platform.openai.com/docs/api-reference/embeddings/create) 的模型服务：
+
+```python
+import os
+from smartlangchain import Document, InMemoryVectorStore, OpenAICompatibleEmbeddings
+
+embeddings = OpenAICompatibleEmbeddings(
+    model=os.environ["SMARTLANGCHAIN_EMBEDDING_MODEL"],
+    api_key=os.environ["SMARTLANGCHAIN_API_KEY"],
+    base_url=os.environ["SMARTLANGCHAIN_BASE_URL"],  # API 前缀，适配器会追加 /embeddings
+    batch_size=64,
+)
+store = InMemoryVectorStore(embeddings)
+store.add_documents([Document("检索器查找文档"), Document("模板组合提示")])
+print(store.as_retriever(k=1).invoke("怎样找到文档？"))
+```
+
+适配器按批发送文本并按返回的索引还原顺序，不自动重试；批量大小与模型名称应按服务商要求配置。文档和查询会发送到配置的服务并可能产生费用。该适配器仅覆盖常见的浮点向量响应格式，具体兼容性取决于服务商；不同模型、维度或配置的向量不应混用。
 
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
 
