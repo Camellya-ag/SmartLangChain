@@ -190,6 +190,8 @@ store.get_messages("alice")  # 返回副本，不含系统提示
 store.clear("alice")         # 只清除该会话
 ```
 
+`max_turns` 限制传入链的历史轮数，不删除存储内容；SQLite 存储会直接查询最近的指定轮次。也可通过 `store.get_recent_messages(session_id, max_turns)` 读取最近轮次，结果按时间先后排列；自定义 `ChatHistoryStore` 默认读取全部消息后截取，可覆盖该方法以优化读取。
+
 `session_id` 由调用方提供并负责隔离；`history` 由包装器注入，不应同时传入。包装器仅在链成功返回字符串时保存一对用户和助手消息；若链返回字典，可指定 `output_key` 从中选择要保存的字符串，完整结果仍会返回。链出错或答案不是字符串时不会记录该轮。`max_turns` 限制传入模型的历史轮数，不删除存储内容；省略时传入全部历史。内存存储在进程退出后丢失，不支持并发访问。自定义存储可实现 `ChatHistoryStore`；其 `append_turn` 应原子地保存两个消息。请勿在不可信用户之间共享会话 ID，真实服务还需自行控制存储大小、访问权限及隐私。
 
 记忆包装器也支持同步文本流：使用 `with closing(conversation.stream({...})) as chunks:` 并完整遍历 `chunks`。只有上游流正常结束且保存成功后，该轮完整文本才写入历史；提前关闭、流中断或出现非文本分块时不保存。保存发生在最后一个文本块之后，调用方必须继续迭代直到结束才能触发保存；存储失败也可能发生在部分或全部文本已显示之后。完整回答会暂存在内存中；配置 `output_key` 的结构化输出目前不支持流式记忆。离线示例见 `examples/streaming_memory.py`。

@@ -20,6 +20,12 @@ class ChatHistoryStore(ABC):
     def get_messages(self, session_id: str) -> list[Message]:
         """Return a snapshot in chronological order, or an empty list."""
 
+    def get_recent_messages(self, session_id: str, max_turns: int) -> list[Message]:
+        """Return the most recent complete turns; stores may optimize this operation."""
+        _validate_max_turns(max_turns)
+        messages = self.get_messages(session_id)
+        return messages[-2 * max_turns:] if max_turns else []
+
     @abstractmethod
     def append_turn(self, session_id: str, user: Message, assistant: Message) -> None:
         """Append both messages as a single completed turn."""
@@ -32,6 +38,11 @@ class ChatHistoryStore(ABC):
 def _validate_session_id(session_id: str) -> None:
     if not isinstance(session_id, str) or not session_id.strip():
         raise ValueError("session_id must be a nonempty string")
+
+
+def _validate_max_turns(max_turns: int) -> None:
+    if isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 0:
+        raise ValueError("max_turns must be a nonnegative integer")
 
 
 def _validate_turn(user: Message, assistant: Message) -> None:
@@ -50,6 +61,11 @@ class InMemoryChatHistory(ChatHistoryStore):
     def get_messages(self, session_id: str) -> list[Message]:
         _validate_session_id(session_id)
         return list(self._sessions.get(session_id, []))
+
+    def get_recent_messages(self, session_id: str, max_turns: int) -> list[Message]:
+        _validate_session_id(session_id)
+        _validate_max_turns(max_turns)
+        return list(self._sessions.get(session_id, [])[-2 * max_turns:]) if max_turns else []
 
     def append_turn(self, session_id: str, user: Message, assistant: Message) -> None:
         _validate_session_id(session_id)
@@ -91,6 +107,19 @@ class SQLiteChatHistory(ChatHistoryStore):
                 "SELECT user_content, assistant_content FROM smartlangchain_turns "
                 "WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
         return [message for user, assistant in turns
+                for message in (Message("user", user), Message("assistant", assistant))]
+
+    def get_recent_messages(self, session_id: str, max_turns: int) -> list[Message]:
+        _validate_session_id(session_id)
+        _validate_max_turns(max_turns)
+        if not max_turns:
+            return []
+        with closing(self._connect()) as connection:
+            turns = connection.execute(
+                "SELECT user_content, assistant_content FROM smartlangchain_turns "
+                "WHERE session_id = ? ORDER BY id DESC LIMIT ?",
+                (session_id, min(max_turns, 2**63 - 1))).fetchall()
+        return [message for user, assistant in reversed(turns)
                 for message in (Message("user", user), Message("assistant", assistant))]
 
     def append_turn(self, session_id: str, user: Message, assistant: Message) -> None:
@@ -152,6 +181,11 @@ class RunnableWithMessageHistory(Runnable):
         chain_input[self.history_key] = list(history)
         return chain_input
 
+    def _load_history(self, session_id: str) -> list[Message]:
+        if self.max_turns is None:
+            return self.store.get_messages(session_id)
+        return self.store.get_recent_messages(session_id, self.max_turns)
+
     @staticmethod
     def _turn(question: str, answer: Any) -> tuple[Message, Message]:
         if not isinstance(answer, str):
@@ -169,7 +203,7 @@ class RunnableWithMessageHistory(Runnable):
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
         session_id, question, chain_input = self._validate_input(value)
-        self._inject_history(chain_input, self.store.get_messages(session_id))
+        self._inject_history(chain_input, self._load_history(session_id))
         result = self.runnable.invoke(chain_input)
         self.store.append_turn(session_id, *self._turn(question, self._output_text(result)))
         return result
@@ -179,7 +213,7 @@ class RunnableWithMessageHistory(Runnable):
         if self.output_key is not None:
             raise NotImplementedError("Streaming structured outputs with output_key is not supported")
         session_id, question, chain_input = self._validate_input(value)
-        self._inject_history(chain_input, self.store.get_messages(session_id))
+        self._inject_history(chain_input, self._load_history(session_id))
         chunks = iter(self.runnable.stream(chain_input))
         parts: list[str] = []
         try:
@@ -202,7 +236,7 @@ class RunnableWithMessageHistory(Runnable):
         if not callable(stream_events):
             raise TypeError("wrapped runnable does not support stream_events")
         session_id, question, chain_input = self._validate_input(value)
-        self._inject_history(chain_input, self.store.get_messages(session_id))
+        self._inject_history(chain_input, self._load_history(session_id))
         events = iter(stream_events(chain_input))
         parts: list[str] = []
         saw_query = saw_sources = saw_end = False
@@ -243,7 +277,7 @@ class RunnableWithMessageHistory(Runnable):
 
     async def ainvoke(self, value: Mapping[str, Any]) -> Any:
         session_id, question, chain_input = self._validate_input(value)
-        history = await asyncio.to_thread(self.store.get_messages, session_id)
+        history = await asyncio.to_thread(self._load_history, session_id)
         self._inject_history(chain_input, history)
         result = await self.runnable.ainvoke(chain_input)
         user, assistant = self._turn(question, self._output_text(result))
