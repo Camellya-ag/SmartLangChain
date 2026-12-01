@@ -13,6 +13,7 @@ from .example_selectors import MMRExampleSelector, SimilarityExampleSelector
 from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError,
                          APIServerError, ModelResponseError)
 from .fallbacks import RunnableWithFallbacks
+from .hybrid_index import InMemoryHybridIndex
 from .loaders import CSVLoader, DirectoryLoader, DocumentLoader, JSONLinesLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
@@ -35,7 +36,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "JSONLinesLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "TracedToolCallingModel", "TracedToolRegistry", "RetrievalQA", "ConversationalRetrievalQA", "MapReduceDocuments",
-           "EnsembleRetriever", "BM25Retriever", "MultiQueryRetriever", "RerankingRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
+           "EnsembleRetriever", "BM25Retriever", "InMemoryHybridIndex", "MultiQueryRetriever", "RerankingRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "EmbeddingCache", "InMemoryEmbeddingCache", "SQLiteEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry", "RunnableWithFallbacks",
            "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError",

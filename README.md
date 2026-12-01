@@ -14,6 +14,7 @@
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
+- **InMemoryHybridIndex**：组合 BM25 和向量检索，并协调两种索引的来源更新。
 - **MultiQueryRetriever**：将一个问题扩展为多个查询，并交替合并检索结果。
 - **RerankingRetriever**：使用自定义评分器对召回文档重新排序。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
@@ -58,6 +59,7 @@ python examples/tracing_agent.py
 python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
+python examples/hybrid_index.py
 python examples/multi_query.py
 python examples/reranking.py
 python examples/map_reduce.py
@@ -511,6 +513,19 @@ documents = hybrid.invoke("检索文档")
 融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source`、`row` 和 `start` 去重，保留首次出现的文档；`row` 和 `start` 必须是整数才参与标识，缺失或其他类型按无值处理。同一 CSV 中内容相同但行号不同的记录会分别保留；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
 
 `InMemoryRetriever` 和 `BM25Retriever` 在建索引时复制文档，返回结果和 `documents`、`vectors` 属性也都是副本，避免外部修改导致索引与文本不一致。可使用 `add_documents([...])` 添加文档、`replace_source(source, new_chunks)` 替换同一来源的全部分块、`replace_sources({source: new_chunks, ...})` 批量替换或添加来源、`delete_sources([source])` 删除来源；单来源替换和删除返回处理的分块数，批量替换返回各来源的替换数量。批量操作先验证并处理所有新分块，成功后再更新该检索器。混合检索的关键词和向量索引需要分别更新，两个更新不是一个事务；任一步失败时应用应处理索引不一致。当前内存检索器不支持并发读写。
+
+如果希望统一管理这两种索引，可使用 `InMemoryHybridIndex`：
+
+```python
+from smartlangchain import Document, HashEmbeddings, InMemoryHybridIndex
+
+index = InMemoryHybridIndex([Document("旧检索资料", {"source": "guide.md"})], HashEmbeddings())
+index.replace_sources({"guide.md": [Document("新检索资料", {"source": "guide.md"})]})
+print(index.invoke("检索"))
+index.delete_sources(["guide.md"])
+```
+
+它将 BM25 和向量结果按倒数排名融合，`k` 控制最终数量，`candidate_k` 控制各路候选数量，`weights` 可调整权重，`where` 同时应用于两路。替换和删除会先准备两份新索引，全部成功后切换检索视图；已开始的查询使用原视图。多个更新调用需由应用串行执行，嵌入模型需自行保证查询与更新并发时的安全性。该组件只管理内存索引，不自动保存到磁盘，也不会回滚嵌入服务的费用或缓存副作用。
 
 `BM25Retriever` 使用 BM25 Okapi 词项评分：`k1` 控制词频饱和，`b` 控制文档长度归一化（范围 0 到 1），只返回匹配词项的文档；重复查询词只计一次，同分按索引顺序返回。它与 `InMemoryRetriever` 使用相同的简单分词：英文按字母数字序列切分，中文按单字切分；不进行中文分词、同义词扩展或语义检索。它同样支持增量添加和异步调用，适合小型内存数据集，每次查询会重新计算统计量。
 
