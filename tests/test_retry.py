@@ -84,9 +84,64 @@ class RetryTest(unittest.TestCase):
                 RunnableWithRetry(Stream(), retry_exceptions=errors)
         with self.assertRaises(ValueError):
             RunnableWithRetry(Stream(), retry_exceptions=(TimeoutError,), initial_delay=2, max_delay=1)
+        with self.assertRaises(TypeError):
+            RunnableWithRetry(Stream(), retry_exceptions=(TimeoutError,), jitter=1)
+
+    def test_jitter_uses_current_backoff_and_stream_only_before_output(self):
+        attempts = []
+        def operation(value):
+            attempts.append(value)
+            if len(attempts) < 3:
+                raise TimeoutError("temporary")
+            return "ok"
+
+        retry = RunnableWithRetry(RunnableLambda(operation), retry_exceptions=(TimeoutError,), max_attempts=3,
+                                  initial_delay=2, backoff=2, max_delay=5, jitter=True)
+        with patch("smartlangchain.retry.random.uniform", side_effect=[0.5, 1.5]) as uniform:
+            with patch("smartlangchain.retry.time.sleep") as sleep:
+                self.assertEqual(retry.invoke("q"), "ok")
+        self.assertEqual([call.args for call in uniform.call_args_list], [(0, 2), (0, 4)])
+        self.assertEqual([call.args[0] for call in sleep.call_args_list], [0.5, 1.5])
+
+        class Stream(Runnable):
+            def __init__(self):
+                self.calls = 0
+            def invoke(self, value):
+                raise NotImplementedError
+            def stream(self, value):
+                self.calls += 1
+                if self.calls == 1:
+                    raise TimeoutError("before output")
+                yield "part"
+                raise TimeoutError("after output")
+
+        stream = Stream()
+        retry = RunnableWithRetry(stream, retry_exceptions=(TimeoutError,), initial_delay=2, jitter=True)
+        with patch("smartlangchain.retry.random.uniform", return_value=1) as uniform:
+            with patch("smartlangchain.retry.time.sleep"):
+                iterator = retry.stream("q")
+                self.assertEqual(next(iterator), "part")
+                with self.assertRaises(TimeoutError):
+                    next(iterator)
+        self.assertEqual(stream.calls, 2)
+        uniform.assert_called_once_with(0, 2)
 
 
 class AsyncRetryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_jitter(self):
+        attempts = []
+        async def operation(value):
+            attempts.append(value)
+            if len(attempts) == 1:
+                raise TimeoutError("temporary")
+            return "ok"
+        retry = RunnableWithRetry(AsyncRunnableLambda(operation), retry_exceptions=(TimeoutError,),
+                                  initial_delay=2, jitter=True)
+        with patch("smartlangchain.retry.random.uniform", return_value=0.5):
+            with patch("smartlangchain.retry.asyncio.sleep", new_callable=unittest.mock.AsyncMock) as sleep:
+                self.assertEqual(await retry.ainvoke("q"), "ok")
+        sleep.assert_awaited_once_with(0.5)
+
     async def test_async_retry_and_cancellation(self):
         calls = []
 

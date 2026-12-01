@@ -101,13 +101,13 @@ operation = RunnableWithRetry(RunnableLambda(fetch_data), retry_exceptions=(Time
 result = operation.invoke("query")
 ```
 
-`fetch_data` 需由应用提供。`max_attempts` 包含首次调用；只有明确列出的异常才会重试，等待时间按配置增长，不含随机抖动。同步、异步和同步流式调用均支持；流式调用一旦输出任何分块，后续错误会直接抛出，避免重复输出。**重试可能重复产生网络请求、费用或副作用**，只应包装可安全重复的操作；特别是不要直接重试包含写入工具的 Agent 或整个记忆链。
+`fetch_data` 需由应用提供。`max_attempts` 包含首次调用；只有明确列出的异常才会重试，等待时间按配置增长。默认不使用随机抖动；设置 `jitter=True` 后，每次从零到当前退避上限之间均匀选择等待时间，退避上限仍按配置增长。同步、异步和同步流式调用均支持；流式调用一旦输出任何分块，后续错误会直接抛出，避免重复输出。**重试可能重复产生网络请求、费用或副作用**，只应包装可安全重复的操作；特别是不要直接重试包含写入工具的 Agent 或整个记忆链。
 
 需要切换备用组件时，可组合 `RunnableWithFallbacks(primary, [secondary], exceptions=(TimeoutError,))`。它按顺序调用主组件和备用组件，只有指定异常才触发切换；全部失败时抛出最后一个异常。同步、异步和同步流式调用均支持，流一旦输出分块就不再切换；正常结束的空流也视为成功。所有组件接收同一输入对象，调用方需确保输入可重用；失败操作已经发生的副作用不会撤销。
 
 HTTP 模型和嵌入适配器提供可区分的异常：`APIConnectionError` 表示网络或超时，`APIRateLimitError` 表示 HTTP 429，`APIServerError` 表示 5xx，`APIAuthenticationError` 表示 401/403，其他 HTTP 错误使用 `APIHTTPError`。它们都继承 `APIError` 和 `RuntimeError`；HTTP 错误可通过 `status_code` 查看状态码，通过 `retry_after` 查看服务端建议的等待秒数（无效或缺失时为 `None`）。可针对可重试操作显式选择 `(APIConnectionError, APIRateLimitError, APIServerError)`，不要把鉴权错误当作暂时性故障。异常的原始原因可能包含网络信息，记录异常堆栈时请注意脱敏。
 
-为 `RunnableWithRetry` 设置 `respect_retry_after=True` 可选择遵循 HTTP 的 `Retry-After` 秒数或日期：实际等待取退避时间和服务端建议中的较大值；若建议超过 `max_delay`，则直接抛出原异常，不提前重试。默认关闭该选项；无效响应头按普通退避处理。日期形式依赖本机时钟，且仍需自行决定哪些操作可以安全重试。
+为 `RunnableWithRetry` 设置 `respect_retry_after=True` 可选择遵循 HTTP 的 `Retry-After` 秒数或日期：实际等待取退避时间（启用抖动时为抽样后的时间）和服务端建议中的较大值；若建议超过 `max_delay`，则直接抛出原异常，不提前重试。当服务端等待时间更长时，多个请求仍可能同时重试。默认关闭该选项；无效响应头按普通退避处理。日期形式依赖本机时钟，且仍需自行决定哪些操作可以安全重试。
 
 模型需要返回固定字段时，可使用结构化输出解析器：
 

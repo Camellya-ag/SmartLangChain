@@ -3,6 +3,7 @@ import asyncio
 from collections.abc import Iterator
 import math
 from numbers import Real
+import random
 import time
 from typing import Any
 
@@ -27,7 +28,7 @@ class RunnableWithRetry(Runnable):
 
     def __init__(self, runnable: Runnable, *, retry_exceptions: tuple[type[Exception], ...],
                  max_attempts: int = 3, initial_delay: float = 0, backoff: float = 2,
-                 max_delay: float = 30, respect_retry_after: bool = False):
+                 max_delay: float = 30, respect_retry_after: bool = False, jitter: bool = False):
         self.runnable = as_runnable(runnable)
         if (not isinstance(retry_exceptions, tuple) or not retry_exceptions
                 or any(not isinstance(error, type) or not issubclass(error, Exception) for error in retry_exceptions)):
@@ -41,15 +42,20 @@ class RunnableWithRetry(Runnable):
             raise ValueError("initial_delay must not exceed max_delay")
         if not isinstance(respect_retry_after, bool):
             raise TypeError("respect_retry_after must be a bool")
+        if not isinstance(jitter, bool):
+            raise TypeError("jitter must be a bool")
         self.retry_exceptions, self.max_attempts = retry_exceptions, max_attempts
         self.respect_retry_after = respect_retry_after
+        self.jitter = jitter
 
     def _wait(self, error: Exception, delay: float) -> float | None:
+        retry_after = None
         if self.respect_retry_after and isinstance(error, APIHTTPError) and error.retry_after is not None:
             if error.retry_after > self.max_delay:
                 return None
-            return max(delay, error.retry_after)
-        return delay
+            retry_after = error.retry_after
+        wait = random.uniform(0, delay) if self.jitter and delay else delay
+        return max(wait, retry_after) if retry_after is not None else wait
 
     def invoke(self, value: Any) -> Any:
         delay = self.initial_delay

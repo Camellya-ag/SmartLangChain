@@ -53,6 +53,28 @@ class RetryAfterTest(unittest.TestCase):
         self.assertEqual(send.call_count, 1)
         sleep.assert_not_called()
 
+    def test_jitter_never_violates_retry_after(self):
+        attempts = []
+        def operation(value):
+            attempts.append(value)
+            if len(attempts) == 1:
+                raise APIRateLimitError(429, "Model", retry_after=3)
+            return "ok"
+        retry = RunnableWithRetry(RunnableLambda(operation), retry_exceptions=(APIRateLimitError,),
+                                  initial_delay=4, max_delay=5, jitter=True, respect_retry_after=True)
+        with patch("smartlangchain.retry.random.uniform", return_value=1) as uniform:
+            with patch("smartlangchain.retry.time.sleep") as sleep:
+                self.assertEqual(retry.invoke("q"), "ok")
+        uniform.assert_called_once_with(0, 4)
+        sleep.assert_called_once_with(3)
+        too_long = RunnableWithRetry(RunnableLambda(lambda _: (_ for _ in ()).throw(
+            APIRateLimitError(429, "Model", retry_after=6))), retry_exceptions=(APIRateLimitError,),
+            initial_delay=4, max_delay=5, jitter=True, respect_retry_after=True)
+        with patch("smartlangchain.retry.random.uniform") as uniform:
+            with self.assertRaises(APIRateLimitError):
+                too_long.invoke("q")
+        uniform.assert_not_called()
+
     def test_default_ignores_header_and_partial_stream_never_retries(self):
         attempts = []
 
