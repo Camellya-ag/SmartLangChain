@@ -40,6 +40,7 @@ python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
 python examples/async_chain.py
+python examples/async_tool_agent.py
 python examples/tool_agent.py
 python examples/streaming.py
 python examples/streaming_memory.py
@@ -48,6 +49,7 @@ python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
 python examples/multi_query.py
+python examples/csv_retrieval.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
@@ -58,7 +60,7 @@ python examples/conversational_streaming_rag.py
 python -m unittest discover -s tests -v
 ```
 
-不安装也可在仓库根目录使用 `PYTHONPATH=src` 运行示例和测试（Windows PowerShell：`$env:PYTHONPATH="src"`）。
+不安装也可在仓库根目录使用 `PYTHONPATH=src` 运行示例和测试（Windows PowerShell：`$env:PYTHONPATH="src"`）。运行 `python scripts/run_examples.py` 可依次运行所有示例的离线模式；脚本会在子进程中临时移除模型服务配置，不会修改当前环境。
 
 ```python
 from smartlangchain import FakeChatModel, PromptTemplate, StringOutputParser

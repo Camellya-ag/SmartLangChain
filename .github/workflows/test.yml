@@ -13,23 +13,4 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - run: python scripts/verify_wheel.py
       - run: python -m pip install -e .
-      - run: python examples/basic_rag.py
-      - run: python examples/conversation.py
-      - run: python examples/tools.py
-      - run: python examples/vector_rag.py
-      - run: python examples/local_documents.py
-      - run: python examples/async_chain.py
-      - run: python examples/tool_agent.py
-      - run: python examples/streaming.py
-      - run: python examples/streaming_memory.py
-      - run: python examples/tracing.py
-      - run: python examples/retrieval_qa.py
-      - run: python examples/conversational_rag.py
-      - run: python examples/hybrid_retrieval.py
-      - run: python examples/evaluate_retrieval.py
-      - run: python examples/embedding_cache.py
-      - run: python examples/routing.py
-      - run: python examples/structured_output.py
-      - run: python examples/retry.py
-      - run: python examples/streaming_rag.py
-      - run: python examples/conversational_streaming_rag.py
+      - run: python scripts/run_examples.py
