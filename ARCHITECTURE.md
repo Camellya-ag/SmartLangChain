@@ -15,6 +15,8 @@ smartLangChain 用少量 Python 标准库代码展示 LLM 应用常见组件及�
 
 `RunnableParallel` 生成问题与上下文两个字段；`|` 将输出传入下一组件。各组件的 `invoke` 接收一个输入并返回一个结果，异步调用使用 `ainvoke`。流式调用由组件各自实现：没有逐块能力的组件可以返回完整结果；默认中间步骤会先缓冲上游文本。详见 [core.py](src/smartlangchain/core.py) 和 [README](README.md) 中的异步说明。
 
+可跟随 [Runnable 与链入门教程](FIRST_CHAIN.md) 运行组合、分支和路由示例，并查看各步骤输出。
+
 ## 阅读顺序
 
 | 关注点 | 源码入口 | 可运行示例 |

@@ -45,9 +45,7 @@ python examples/basic_rag.py
 
 默认示例无需 API 密钥或网络，使用固定回复展示文档检索与链式组合；即使环境变量已配置，也只在显式传入 `--real-model` 时请求模型服务。建议按以下顺序学习：
 
-想了解组件之间如何传递数据，可先阅读 [架构导读](ARCHITECTURE.md)。
-也可以跟随 [RAG 入门教程](FIRST_RAG.md)，逐步查看切分、检索和提示词的中间结果。
-完成基础链后，可通过 [Agent 入门教程](FIRST_AGENT.md) 了解模型与工具的交互过程。
+先阅读 [架构导读](ARCHITECTURE.md) 了解组件之间如何传递数据，再跟随 [Runnable 与链入门教程](FIRST_CHAIN.md) 学习组合、分支和路由。[RAG 入门教程](FIRST_RAG.md) 展示切分、检索和提示词的中间结果，[Agent 入门教程](FIRST_AGENT.md) 则讲解模型与工具的交互过程。
 
 | 目标 | 示例 | 核心概念 |
 | --- | --- | --- |
