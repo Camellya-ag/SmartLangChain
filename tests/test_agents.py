@@ -87,6 +87,27 @@ class AgentTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 model.complete([{"role": "user", "content": "x"}], [])
 
+    def test_http_refusal_never_executes_tool_or_saves_answer(self):
+        model = OpenAICompatibleToolModel("model", "secret", "https://example.test/v1")
+        store = InMemoryChatHistory()
+        agent = RunnableWithMessageHistory(ToolAgent(model, self.registry), store)
+        messages = [
+            {"role": "assistant", "content": "partial", "refusal": "private refusal"},
+            {"role": "assistant", "content": None, "refusal": "private refusal",
+             "tool_calls": [{"id": "x", "type": "function", "function": {
+                 "name": "add", "arguments": '{"a":2,"b":3}'}}]},
+        ]
+        for message in messages:
+            reason = "tool_calls" if message.get("tool_calls") else "stop"
+            data = {"choices": [{"finish_reason": reason, "message": message}]}
+            with self.subTest(reason=reason), \
+                    patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())), \
+                    self.assertRaisesRegex(ValueError, "Invalid tool model response") as captured:
+                agent.invoke({"session_id": "a", "question": "q"})
+            self.assertNotIn("private refusal", str(captured.exception))
+            self.assertEqual(self.calls, [])
+            self.assertEqual(store.get_messages("a"), [])
+
     def test_agent_memory_preserves_final_answers_per_session(self):
         model = ScriptedModel([AssistantTurn(None, (ToolCall("1", "add", '{"a":2,"b":3}'),)),
                                AssistantTurn("5"), AssistantTurn("好的"), AssistantTurn("另一会话")])

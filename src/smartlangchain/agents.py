@@ -107,6 +107,8 @@ class OpenAICompatibleToolModel(ToolCallingModel):
             message = choice["message"]
             if message["role"] != "assistant":
                 raise ValueError("Unexpected model role")
+            if message.get("refusal"):
+                raise ValueError("Model refused the request")
             raw_calls = message.get("tool_calls") or []
             if not isinstance(raw_calls, list):
                 raise ValueError("Invalid tool calls")
