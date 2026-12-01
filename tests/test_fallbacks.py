@@ -25,6 +25,46 @@ class StreamingRunnable(Runnable):
 
 
 class FallbackTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_stream_fallback_and_close(self):
+        class AsyncStream(Runnable):
+            def __init__(self, values, error=None):
+                self.values, self.error = values, error
+                self.calls = self.closed = 0
+
+            def invoke(self, value):
+                raise NotImplementedError
+
+            async def astream(self, value):
+                self.calls += 1
+                try:
+                    for item in self.values:
+                        yield item
+                    if self.error:
+                        raise self.error
+                finally:
+                    self.closed += 1
+
+        failed = AsyncStream([], TimeoutError("failed"))
+        backup = AsyncStream(["one", "two"])
+        stream = (RunnableWithFallbacks(failed, [backup], exceptions=(TimeoutError,))
+                  | StringOutputParser()).astream(None)
+        self.assertEqual(await anext(stream), "one")
+        await stream.aclose()
+        self.assertEqual((failed.closed, backup.closed), (1, 1))
+
+        partial = AsyncStream(["part"], TimeoutError("after output"))
+        unused = AsyncStream(["unused"])
+        stream = RunnableWithFallbacks(partial, [unused], exceptions=(TimeoutError,)).astream(None)
+        self.assertEqual(await anext(stream), "part")
+        with self.assertRaisesRegex(TimeoutError, "after output"):
+            await anext(stream)
+        self.assertEqual((partial.closed, unused.calls), (1, 0))
+
+        empty = AsyncStream([])
+        self.assertEqual([item async for item in
+                          RunnableWithFallbacks(empty, [unused], exceptions=(TimeoutError,)).astream(None)], [])
+        self.assertEqual(unused.calls, 0)
+
     async def test_order_composition_and_nonmatching_error(self):
         calls = []
 

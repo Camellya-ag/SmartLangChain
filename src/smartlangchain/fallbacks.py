@@ -1,5 +1,5 @@
 """Ordered fallback execution for explicitly selected failures."""
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 
 from .core import Runnable, as_runnable
@@ -49,6 +49,24 @@ class RunnableWithFallbacks(Runnable):
                     close = getattr(chunks, "close", None)
                     if close:
                         close()
+                return
+            except self.exceptions:
+                if emitted or index == len(self.runnables) - 1:
+                    raise
+
+    async def astream(self, value: Any) -> AsyncIterator[Any]:
+        for index, runnable in enumerate(self.runnables):
+            emitted = False
+            try:
+                chunks = runnable.astream(value)
+                try:
+                    async for chunk in chunks:
+                        emitted = True
+                        yield chunk
+                finally:
+                    close = getattr(chunks, "aclose", None)
+                    if close:
+                        await close()
                 return
             except self.exceptions:
                 if emitted or index == len(self.runnables) - 1:

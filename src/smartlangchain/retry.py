@@ -1,6 +1,6 @@
 """Explicit, bounded retries for runnable operations."""
 import asyncio
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 import math
 from numbers import Real
 import random
@@ -112,4 +112,29 @@ class RunnableWithRetry(Runnable):
                     raise
                 if wait:
                     time.sleep(wait)
+                delay = min(delay * self.backoff, self.max_delay)
+
+    async def astream(self, value: Any) -> AsyncIterator[Any]:
+        delay = self.initial_delay
+        for attempt in range(self.max_attempts):
+            emitted = False
+            try:
+                chunks = self.runnable.astream(value)
+                try:
+                    async for chunk in chunks:
+                        emitted = True
+                        yield chunk
+                finally:
+                    close = getattr(chunks, "aclose", None)
+                    if close:
+                        await close()
+                return
+            except self.retry_exceptions as exc:
+                if emitted or attempt == self.max_attempts - 1:
+                    raise
+                wait = self._wait(exc, delay)
+                if wait is None:
+                    raise
+                if wait:
+                    await asyncio.sleep(wait)
                 delay = min(delay * self.backoff, self.max_delay)

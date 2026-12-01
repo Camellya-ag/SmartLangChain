@@ -128,6 +128,54 @@ class RetryTest(unittest.TestCase):
 
 
 class AsyncRetryTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_stream_retries_only_before_output_and_closes(self):
+        class Flaky(Runnable):
+            def __init__(self):
+                self.calls = 0
+                self.closed = 0
+
+            def invoke(self, value):
+                raise NotImplementedError
+
+            async def astream(self, value):
+                self.calls += 1
+                try:
+                    if self.calls == 1:
+                        raise TimeoutError("before output")
+                    yield value
+                    raise TimeoutError("after output")
+                finally:
+                    self.closed += 1
+
+        source = Flaky()
+        retry = RunnableWithRetry(source, retry_exceptions=(TimeoutError,), initial_delay=1)
+        with patch("smartlangchain.retry.asyncio.sleep", new_callable=unittest.mock.AsyncMock) as sleep:
+            stream = retry.astream("part")
+            self.assertEqual(await anext(stream), "part")
+            with self.assertRaisesRegex(TimeoutError, "after output"):
+                await anext(stream)
+        self.assertEqual((source.calls, source.closed), (2, 2))
+        sleep.assert_awaited_once_with(1)
+
+    async def test_async_stream_cancellation_during_backoff(self):
+        started = asyncio.Event()
+
+        class Failing(Runnable):
+            def invoke(self, value):
+                raise NotImplementedError
+
+            async def astream(self, value):
+                started.set()
+                raise TimeoutError()
+                yield value
+
+        retry = RunnableWithRetry(Failing(), retry_exceptions=(Exception,), initial_delay=30)
+        task = asyncio.create_task(anext(retry.astream(None)))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+
     async def test_async_jitter(self):
         attempts = []
         async def operation(value):
