@@ -13,8 +13,9 @@
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
+- **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 
-这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；目前没有流式、模型自动工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
+这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
 ## 安装与快速开始
 
@@ -30,6 +31,7 @@ python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
 python examples/async_chain.py
+python examples/tool_agent.py
 python -m unittest discover -s tests -v
 ```
 
@@ -122,7 +124,24 @@ print(registry.schemas())  # 可用于构造函数工具描述
 print(registry.invoke({"name": "add", "arguments": {"a": 2, "b": 3}}))  # 5
 ```
 
-工具参数目前只支持 `str`、`int`、`float`、`bool` 四种基础类型和具名参数，缺失、额外或类型错误的参数会在执行前报错；工具自身的异常会向上传播。工具函数在当前进程以调用方权限运行，不提供沙箱。注册表只分发显式注册的工具，模型适配器尚不能自动接收或执行工具调用；调用方应自行决定是否执行。
+工具参数目前只支持 `str`、`int`、`float`、`bool` 四种基础类型和具名参数，缺失、额外或类型错误的参数会在执行前报错；工具自身的异常会向上传播。工具函数在当前进程以调用方权限运行，不提供沙箱。注册表只分发显式注册的工具。
+
+`ToolAgent` 可连接兼容 Chat Completions 工具调用的服务：
+
+```python
+import os
+from smartlangchain import OpenAICompatibleToolModel, ToolAgent
+
+model = OpenAICompatibleToolModel(
+    model=os.environ["SMARTLANGCHAIN_MODEL"],
+    api_key=os.environ["SMARTLANGCHAIN_API_KEY"],
+    base_url=os.environ["SMARTLANGCHAIN_BASE_URL"],
+)
+agent = ToolAgent(model, registry, max_rounds=5, max_tool_calls=10)
+print(agent.invoke("2 加 3 等于多少？"))
+```
+
+模型生成工具调用后，Agent 会校验同一批次的名称与参数，再顺序执行已注册工具并把结果发回模型。`max_rounds` 限制模型请求次数，`max_tool_calls` 限制工具调用总数；最后一轮如果仍要求工具调用会直接报错。工具函数异常或返回结果无法序列化时会中止，已执行的工具副作用不会回滚，也不会自动重试。**调用 Agent 即允许其自动执行注册工具**：只注册可信、适合自动执行的工具；如需审批、隔离或权限控制，需由调用方实现。当前 Agent 每次调用使用独立临时对话，不自动连接会话记忆；真实服务兼容性需自行验证。离线演示见 `examples/tool_agent.py`。
 
 向量检索可用于 RAG 链，也可查看相似度分数：
 
@@ -189,4 +208,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索流式执行、向量索引持久化、模型工具调用和 Agent；这些是规划，当前版本尚未实现。
+项目将逐步探索流式执行、向量索引持久化和更完整的 Agent 能力；这些是规划，当前版本尚未实现。

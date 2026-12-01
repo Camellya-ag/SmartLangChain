@@ -19,3 +19,4 @@ jobs:
       - run: python examples/vector_rag.py
       - run: python examples/local_documents.py
       - run: python examples/async_chain.py
+      - run: python examples/tool_agent.py
