@@ -1,0 +1,4 @@
+include ARCHITECTURE.md CHANGELOG.md CONTRIBUTING.md CUSTOM_COMPONENTS.md
+include FIRST_AGENT.md FIRST_CHAIN.md FIRST_RAG.md
+recursive-include examples *.py *.md *.txt *.csv *.jsonl
+recursive-include scripts *.py
