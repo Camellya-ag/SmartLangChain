@@ -47,7 +47,8 @@ def main():
     else:
         model = FakeChatModel("离线演示：已检索到资料，接入真实模型后可生成回答。")
         # A simple lexical fallback, not a semantic question rewrite.
-        rewriter = RunnableLambda(lambda inputs: inputs["history"][-2].content + " " + inputs["question"])
+        rewriter = RunnableLambda(lambda inputs: " ".join(
+            [message.content for message in inputs["history"] if message.role == "user"] + [inputs["question"]]))
 
     qa = RetrievalQA(InMemoryRetriever(documents, k=args.top_k), model)
     chain = ConversationalRetrievalQA(qa, question_rewriter=rewriter)

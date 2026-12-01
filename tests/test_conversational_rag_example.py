@@ -50,13 +50,14 @@ class ConversationalRagExampleTest(unittest.TestCase):
             path.write_text("香蕉是一种黄色的水果。", encoding="utf-8")
             args = [str(EXAMPLE), "--directory", directory, "--interactive"]
             output = io.StringIO()
-            with patch.object(sys, "argv", args), patch("builtins.input", side_effect=["香蕉是什么？", "它是什么颜色？", "退出"]), \
+            with patch.object(sys, "argv", args), patch("builtins.input", side_effect=["香蕉是什么？", "它是什么颜色？", "它长在哪里？", "退出"]), \
                     patch("urllib.request.urlopen") as send, contextlib.redirect_stdout(output):
                 runpy.run_path(str(EXAMPLE), run_name="__main__")
             send.assert_not_called()
             self.assertIn("检索问题： 香蕉是什么？ 它是什么颜色？", output.getvalue())
-            self.assertEqual(output.getvalue().count("离线演示：已检索到资料"), 2)
-            self.assertEqual(output.getvalue().count(repr(str(Path("notes") / "fruit.md"))), 2)
+            self.assertIn("检索问题： 香蕉是什么？ 它是什么颜色？ 它长在哪里？", output.getvalue())
+            self.assertEqual(output.getvalue().count("离线演示：已检索到资料"), 3)
+            self.assertEqual(output.getvalue().count(repr(str(Path("notes") / "fruit.md"))), 3)
 
     def test_invalid_directory_stops_before_model_request(self):
         with tempfile.TemporaryDirectory() as directory:

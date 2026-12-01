@@ -485,7 +485,7 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 python examples/conversational_rag.py --interactive --directory ./my-docs
 ```
 
-记忆仅保存在当前进程，改写只使用最近三轮。离线模式将上一轮问题和当前问题拼接进行检索，回答仍为预设文本；这种简单拼接不理解指代，可能引入无关词。配置聊天模型环境变量并加上 `--real-model` 后，示例使用聊天模型改写并生成回答；每次追问可能发起两次请求，并发送历史与检索资料。检索仍是词项匹配，改写后的问题和来源会一并显示，方便检查效果。
+记忆仅保存在当前进程，改写只使用最近三轮。离线模式将最近三轮用户问题和当前问题拼接进行检索，回答仍为预设文本；这种简单拼接不理解指代，话题切换时可能引入无关词。配置聊天模型环境变量并加上 `--real-model` 后，示例使用聊天模型改写并生成回答；每次追问可能发起两次请求，并发送历史与检索资料。检索仍是词项匹配，改写后的问题和来源会一并显示，方便检查效果。
 
 多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})` 或对应的异步 `conversation.astream_events(...)`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后，异步存储写入开始后取消也可能仍会完成。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py` 和 `examples/async_streaming_rag.py`。
 
