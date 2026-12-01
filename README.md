@@ -617,10 +617,10 @@ print(store.as_retriever(k=1).invoke("怎样找到文档？"))
 要把真实嵌入和聊天模型组合为带来源的问答，可同时设置 `SMARTLANGCHAIN_API_KEY`、`SMARTLANGCHAIN_BASE_URL`、`SMARTLANGCHAIN_MODEL` 和 `SMARTLANGCHAIN_EMBEDDING_MODEL`，然后运行：
 
 ```bash
-python examples/retrieval_qa.py --real-model --question "检索器如何查找文档？"
+python examples/retrieval_qa.py --real-model --directory ./my-docs --question "我的资料讲了什么？"
 ```
 
-示例每次运行都会重新嵌入 `examples/data` 下的文本并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时始终使用离线模型，即使环境变量已设置也不会发送网络请求。返回的来源是检索到的文档，不代表模型回答已核实。
+`--directory` 可省略，默认读取 `examples/data`；目录会递归读取 UTF-8 编码的 `.txt` 和 `.md` 文件。示例每次运行都会重新嵌入资料并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时始终使用离线模型，即使环境变量已设置也不会发送网络请求；离线模型回答是固定文本。返回的来源是检索到的文档，不代表模型回答已核实。
 
 重复构建索引或检索时，可以给嵌入模型加上内存缓存：
 
