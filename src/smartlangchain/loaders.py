@@ -1,6 +1,8 @@
 """Load local text files into Documents with source metadata."""
 from abc import ABC, abstractmethod
 import csv
+import json
+import math
 import os
 from os import PathLike
 from pathlib import Path
@@ -69,6 +71,69 @@ class CSVLoader(DocumentLoader):
                 metadata.update({name: row[name] for name in self.metadata_columns})
                 documents.append(Document("\n".join(f"{name}: {row[name]}" for name in columns), metadata))
             return documents
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _finite_json_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise ValueError("non-finite JSON number")
+    return result
+
+
+def _invalid_json_constant(value: str):
+    raise ValueError("invalid JSON constant")
+
+
+class JSONLinesLoader(DocumentLoader):
+    """Load one document per JSON object in a JSON Lines file."""
+
+    def __init__(self, path: str | PathLike[str], *, text_key: str = "text",
+                 metadata_keys: tuple[str, ...] = (), encoding: str = "utf-8-sig"):
+        if not isinstance(text_key, str) or not text_key.strip():
+            raise ValueError("text_key must be a nonempty string")
+        if (not isinstance(metadata_keys, tuple) or any(not isinstance(key, str) or not key.strip()
+                                                        for key in metadata_keys)
+                or len(set(metadata_keys)) != len(metadata_keys)):
+            raise ValueError("metadata_keys must contain unique nonempty field names")
+        if set(metadata_keys) & {"source", "row", "line", "start"}:
+            raise ValueError("metadata keys must not overwrite source, row, line or start")
+        self.path, self.text_key = Path(path).resolve(), text_key
+        self.metadata_keys, self.encoding = metadata_keys, encoding
+
+    def load(self) -> list[Document]:
+        documents = []
+        with self.path.open("r", encoding=self.encoding, errors="strict") as file:
+            for line_number, line in enumerate(file, 1):
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line, object_pairs_hook=_unique_json_object,
+                                        parse_float=_finite_json_float, parse_constant=_invalid_json_constant)
+                except (ValueError, RecursionError):
+                    raise ValueError(f"Invalid JSON on line {line_number}") from None
+                if not isinstance(record, dict):
+                    raise ValueError(f"JSON record on line {line_number} must be an object")
+                if self.text_key not in record or not isinstance(record[self.text_key], str):
+                    raise ValueError(f"Text field on line {line_number} must be a string")
+                metadata = {"source": str(self.path), "row": len(documents) + 1, "line": line_number}
+                for key in self.metadata_keys:
+                    if key not in record:
+                        raise ValueError(f"Metadata field {key!r} is missing on line {line_number}")
+                    value = record[key]
+                    if value is not None and type(value) not in (str, int, float, bool):
+                        raise ValueError(f"Metadata field {key!r} on line {line_number} must be a JSON scalar")
+                    metadata[key] = value
+                documents.append(Document(record[self.text_key], metadata))
+        return documents
 
 
 class DirectoryLoader(DocumentLoader):

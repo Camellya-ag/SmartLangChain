@@ -16,7 +16,7 @@
 - **MultiQueryRetriever**：将一个问题扩展为多个查询，并交替合并检索结果。
 - **RerankingRetriever**：使用自定义评分器对召回文档重新排序。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
-- **TextLoader / DirectoryLoader / CSVLoader**：读取本地文本、Markdown 和 CSV，保留来源元数据供检索结果引用。
+- **TextLoader / DirectoryLoader / CSVLoader / JSONLinesLoader**：读取本地文本、Markdown、CSV 和 JSON Lines，保留来源元数据。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **CachedEmbeddings**：按模型命名空间缓存文档和查询向量，减少重复计算。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
@@ -54,6 +54,7 @@ python examples/multi_query.py
 python examples/reranking.py
 python examples/map_reduce.py
 python examples/csv_retrieval.py
+python examples/jsonlines_retrieval.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
@@ -323,6 +324,8 @@ results = BM25Retriever(rows, where={"category": "guide"}).invoke("检索")
 ```
 
 CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头一致；读取错误会直接抛出。默认正文包含全部列，`content_columns` 可限制发送到模型的字段；`metadata_columns` 以字符串形式保留指定字段，不能使用保留名 `source`、`row`、`start`。`row` 从 1 开始，表示数据记录顺序，不是文件物理行号；空行跳过，引号内换行仍属于同一条记录。默认使用 `utf-8-sig` 兼容 UTF-8 BOM，可通过 `encoding` 和 `delimiter` 指定其他编码与分隔符。目录加载器不会自动把 CSV 解析成行。
+
+`JSONLinesLoader("./documents.jsonl", text_key="text", metadata_keys=("category",))` 将每行 JSON 对象的字符串字段加载为正文，并保留选定的标量字段作为元数据。空行会跳过；`row` 为从 1 开始的记录序号，`line` 为物理行号，`source` 为文件路径，`start` 由切分器生成且相对于正文。指定字段缺失、重复键、非有限数字或非法 JSON 会报错并标明行号；`source`、`row`、`line`、`start` 是保留元数据名。默认使用兼容 BOM 的 UTF-8；目录加载器不会自动解析 JSON Lines。
 
 `BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
 
