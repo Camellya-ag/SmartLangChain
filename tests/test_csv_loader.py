@@ -61,7 +61,7 @@ class CSVLoaderTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             CSVLoader(self.path, content_columns=("missing",)).load()
         for options in ({"content_columns": ()}, {"content_columns": ("a", "a")},
-                        {"metadata_columns": ("row",)}, {"metadata_columns": ["a"]},
+                        {"metadata_columns": ("row",)}, {"metadata_columns": ("start",)}, {"metadata_columns": ["a"]},
                         {"delimiter": "||"}):
             with self.subTest(options=options), self.assertRaises(ValueError):
                 CSVLoader(self.path, **options)

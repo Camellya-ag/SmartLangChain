@@ -34,6 +34,26 @@ class BoundarySplitterTest(unittest.TestCase):
         self.assert_coverage(text, chunks, 4, 5)
         self.assertEqual([chunk.metadata["start"] for chunk in chunks], list(range(len(chunks))))
 
+    def test_repeated_splitting_keeps_source_offsets(self):
+        text = "天地玄黄。宇宙洪荒。日月盈昃。"
+        for outer in (TextSplitter(9, 2), BoundaryTextSplitter(9, 2)):
+            for inner in (TextSplitter(4, 1), BoundaryTextSplitter(4, 1)):
+                with self.subTest(outer=type(outer).__name__, inner=type(inner).__name__):
+                    original = Document(text, {"source": "guide", "start": 3})
+                    chunks = inner.split_documents(outer.split_documents([original]))
+                    self.assertTrue(chunks)
+                    for chunk in chunks:
+                        relative = chunk.metadata["start"] - 3
+                        self.assertEqual(chunk.text, text[relative:relative + len(chunk.text)])
+                        self.assertEqual(chunk.metadata["source"], "guide")
+                    self.assertEqual(original.metadata["start"], 3)
+
+    def test_invalid_existing_offsets_are_rejected(self):
+        for splitter in (TextSplitter(5, 0), BoundaryTextSplitter(5, 0)):
+            for invalid in (-1, True, 1.5, "1", None):
+                with self.subTest(splitter=type(splitter).__name__, invalid=invalid), self.assertRaises(ValueError):
+                    splitter.split_documents([Document("text", {"start": invalid})])
+
     def test_invalid_configuration(self):
         for size, overlap in [(True, 0), (2.5, 0), (5, 0.5), (5, True), (5, 5), (0, 0)]:
             with self.subTest(size=size, overlap=overlap), self.assertRaises(ValueError):

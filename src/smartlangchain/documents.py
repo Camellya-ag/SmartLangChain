@@ -9,6 +9,13 @@ class Document:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _base_offset(document: Document) -> int:
+    offset = document.metadata.get("start", 0)
+    if type(offset) is not int or offset < 0:
+        raise ValueError("Document metadata start must be a nonnegative integer")
+    return offset
+
+
 class TextSplitter:
     def __init__(self, chunk_size: int = 500, chunk_overlap: int = 50):
         if (isinstance(chunk_size, bool) or not isinstance(chunk_size, int)
@@ -20,10 +27,11 @@ class TextSplitter:
     def split_documents(self, documents: list[Document]) -> list[Document]:
         chunks = []
         for doc in documents:
+            base_offset = _base_offset(doc)
             start = 0
             while start < len(doc.text):
                 end = min(start + self.chunk_size, len(doc.text))
-                chunks.append(Document(doc.text[start:end], {**doc.metadata, "start": start}))
+                chunks.append(Document(doc.text[start:end], {**doc.metadata, "start": base_offset + start}))
                 if end == len(doc.text):
                     break
                 start = end - self.chunk_overlap
@@ -44,6 +52,7 @@ class BoundaryTextSplitter(TextSplitter):
     def split_documents(self, documents: list[Document]) -> list[Document]:
         chunks = []
         for document in documents:
+            base_offset = _base_offset(document)
             start = 0
             while start < len(document.text):
                 end = min(start + self.chunk_size, len(document.text))
@@ -54,7 +63,7 @@ class BoundaryTextSplitter(TextSplitter):
                         if position >= 0 and boundary > start + self.chunk_overlap:
                             end = boundary
                             break
-                chunks.append(Document(document.text[start:end], {**document.metadata, "start": start}))
+                chunks.append(Document(document.text[start:end], {**document.metadata, "start": base_offset + start}))
                 if end == len(document.text):
                     break
                 start = end - self.chunk_overlap

@@ -41,8 +41,8 @@ class CSVLoader(DocumentLoader):
                     or any(not isinstance(column, str) or not column for column in columns)
                     or len(set(columns)) != len(columns)):
                 raise ValueError(f"{name} must contain unique nonempty column names")
-        if set(metadata_columns) & {"source", "row"}:
-            raise ValueError("metadata columns must not overwrite source or row")
+        if set(metadata_columns) & {"source", "row", "start"}:
+            raise ValueError("metadata columns must not overwrite source, row or start")
         self.encoding, self.delimiter = encoding, delimiter
         self.content_columns, self.metadata_columns = content_columns, metadata_columns
 

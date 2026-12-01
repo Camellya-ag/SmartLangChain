@@ -320,9 +320,11 @@ rows = CSVLoader("./catalog.csv", content_columns=("title", "description"),
 results = BM25Retriever(rows, where={"category": "guide"}).invoke("检索")
 ```
 
-CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头一致；读取错误会直接抛出。默认正文包含全部列，`content_columns` 可限制发送到模型的字段；`metadata_columns` 以字符串形式保留指定字段，不能使用保留名 `source`、`row`。`row` 从 1 开始，表示数据记录顺序，不是文件物理行号；空行跳过，引号内换行仍属于同一条记录。默认使用 `utf-8-sig` 兼容 UTF-8 BOM，可通过 `encoding` 和 `delimiter` 指定其他编码与分隔符。目录加载器不会自动把 CSV 解析成行。
+CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头一致；读取错误会直接抛出。默认正文包含全部列，`content_columns` 可限制发送到模型的字段；`metadata_columns` 以字符串形式保留指定字段，不能使用保留名 `source`、`row`、`start`。`row` 从 1 开始，表示数据记录顺序，不是文件物理行号；空行跳过，引号内换行仍属于同一条记录。默认使用 `utf-8-sig` 兼容 UTF-8 BOM，可通过 `encoding` 和 `delimiter` 指定其他编码与分隔符。目录加载器不会自动把 CSV 解析成行。
 
 `BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
+
+两种切分器都会在已有 `metadata["start"]` 的基础上累加新分块的字符偏移，便于多次切分后定位；已有值必须是非负整数，不符合时抛出异常。自定义加载器应保证该偏移与输入文本对应。CSV 的正文是根据列值生成的文本，其 `start` 相对于该行生成的正文，并非 CSV 文件的字符位置。
 
 `RetrievalQA` 可将检索与回答组合为一步，并返回检索到的文档以便展示来源：
 
