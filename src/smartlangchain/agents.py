@@ -1,5 +1,6 @@
 """Minimal, bounded chat tool-calling loop."""
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 import json
 import urllib.error
@@ -7,6 +8,7 @@ import urllib.request
 from typing import Any
 
 from .core import Runnable
+from .messages import Message
 from .tools import ToolRegistry
 
 
@@ -118,13 +120,24 @@ class ToolAgent(Runnable):
         self.model, self.tools = model, tools
         self.max_rounds, self.max_tool_calls, self.system_prompt = max_rounds, max_tool_calls, system_prompt
 
-    def invoke(self, value: str) -> str:
-        if not isinstance(value, str):
-            raise TypeError("ToolAgent input must be a string")
+    def invoke(self, value: str | Mapping[str, Any]) -> str:
+        if isinstance(value, str):
+            question, history = value, []
+        elif isinstance(value, Mapping):
+            question, history = value["question"], value["history"]
+            if not isinstance(question, str):
+                raise TypeError("Agent question must be a string")
+            if not isinstance(history, list) or not all(
+                isinstance(message, Message) and message.role in ("user", "assistant") for message in history
+            ):
+                raise TypeError("Agent history must be a list of user or assistant Message objects")
+        else:
+            raise TypeError("ToolAgent input must be a string or question/history mapping")
         messages = []
         if self.system_prompt is not None:
             messages.append({"role": "system", "content": self.system_prompt})
-        messages.append({"role": "user", "content": value})
+        messages.extend({"role": message.role, "content": message.content} for message in history)
+        messages.append({"role": "user", "content": question})
         seen_ids: set[str] = set()
         count = 0
         for round_index in range(self.max_rounds):

@@ -4,8 +4,8 @@ import unittest
 from copy import deepcopy
 from unittest.mock import patch
 
-from smartlangchain import (AssistantTurn, OpenAICompatibleToolModel, Tool, ToolAgent,
-                            ToolCall, ToolCallingModel, ToolRegistry)
+from smartlangchain import (AssistantTurn, InMemoryChatHistory, Message, OpenAICompatibleToolModel,
+                            RunnableWithMessageHistory, Tool, ToolAgent, ToolCall, ToolCallingModel, ToolRegistry)
 
 
 class ScriptedModel(ToolCallingModel):
@@ -85,6 +85,39 @@ class AgentTest(unittest.TestCase):
         with patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())):
             with self.assertRaises(ValueError):
                 model.complete([{"role": "user", "content": "x"}], [])
+
+    def test_agent_memory_preserves_final_answers_per_session(self):
+        model = ScriptedModel([AssistantTurn(None, (ToolCall("1", "add", '{"a":2,"b":3}'),)),
+                               AssistantTurn("5"), AssistantTurn("好的"), AssistantTurn("另一会话")])
+        agent = ToolAgent(model, self.registry, system_prompt="系统规则")
+        store = InMemoryChatHistory()
+        chat = RunnableWithMessageHistory(agent, store, max_turns=1)
+        self.assertEqual(chat.invoke({"session_id": "a", "question": "2+3?"}), "5")
+        chat.invoke({"session_id": "a", "question": "继续"})
+        chat.invoke({"session_id": "b", "question": "你好"})
+        self.assertEqual(model.requests[2][0], [{"role": "system", "content": "系统规则"},
+                                                {"role": "user", "content": "2+3?"},
+                                                {"role": "assistant", "content": "5"},
+                                                {"role": "user", "content": "继续"}])
+        self.assertEqual(model.requests[3][0], [{"role": "system", "content": "系统规则"},
+                                                {"role": "user", "content": "你好"}])
+        self.assertEqual(store.get_messages("a")[:2], [Message("user", "2+3?"), Message("assistant", "5")])
+
+    def test_agent_rejects_system_history_before_model_call(self):
+        model = ScriptedModel([])
+        agent = ToolAgent(model, self.registry)
+        with self.assertRaises(TypeError):
+            agent.invoke({"question": "hi", "history": [Message("system", "替换规则")]})
+        self.assertEqual(model.requests, [])
+
+    def test_failed_agent_does_not_save_history_but_tool_side_effect_remains(self):
+        model = ScriptedModel([AssistantTurn(None, (ToolCall("1", "add", '{"a":2,"b":3}'),))])
+        store = InMemoryChatHistory()
+        chat = RunnableWithMessageHistory(ToolAgent(model, self.registry), store)
+        with self.assertRaises(StopIteration):
+            chat.invoke({"session_id": "a", "question": "2+3?"})
+        self.assertEqual(self.calls, [(2, 3)])
+        self.assertEqual(store.get_messages("a"), [])
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 """Demonstrate the model/tool loop without network access."""
-from smartlangchain import AssistantTurn, Tool, ToolAgent, ToolCall, ToolCallingModel, ToolRegistry
+from smartlangchain import (AssistantTurn, InMemoryChatHistory, RunnableWithMessageHistory,
+                            Tool, ToolAgent, ToolCall, ToolCallingModel, ToolRegistry)
 
 
 def add(a: int, b: int) -> int:
@@ -16,4 +17,6 @@ class DemoModel(ToolCallingModel):
 
 if __name__ == "__main__":
     agent = ToolAgent(DemoModel(), ToolRegistry([Tool(add)]))
-    print(agent.invoke("12 加 30 等于多少？"))
+    conversation = RunnableWithMessageHistory(agent, InMemoryChatHistory(), max_turns=3)
+    print(conversation.invoke({"session_id": "demo", "question": "12 加 30 等于多少？"}))
+    print(conversation.invoke({"session_id": "demo", "question": "再算一次"}))

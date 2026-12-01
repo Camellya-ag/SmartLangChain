@@ -2,7 +2,9 @@ import asyncio
 import threading
 import unittest
 
-from smartlangchain import AsyncRunnableLambda, PromptTemplate, RunnableLambda, RunnableParallel
+from smartlangchain import (AsyncRunnableLambda, ChatPromptTemplate, InMemoryChatHistory, Message,
+                            MessagesPlaceholder, PromptTemplate, RunnableLambda, RunnableParallel,
+                            RunnableWithMessageHistory)
 
 
 class AsyncTest(unittest.IsolatedAsyncioTestCase):
@@ -75,6 +77,38 @@ class AsyncTest(unittest.IsolatedAsyncioTestCase):
         event_loop_thread = threading.get_ident()
         runnable = RunnableLambda(lambda _: threading.get_ident())
         self.assertNotEqual(await runnable.ainvoke(None), event_loop_thread)
+
+    async def test_async_history_with_native_async_chain(self):
+        received = []
+
+        async def model(messages):
+            received.append(messages)
+            return "回复 " + messages[-1].content
+
+        prompt = ChatPromptTemplate([MessagesPlaceholder("history"), ("user", "{question}")])
+        store = InMemoryChatHistory()
+        conversation = RunnableWithMessageHistory(prompt | AsyncRunnableLambda(model), store, max_turns=1)
+        self.assertEqual(await conversation.ainvoke({"session_id": "a", "question": "你好"}), "回复 你好")
+        await conversation.ainvoke({"session_id": "a", "question": "继续"})
+        self.assertEqual(received[-1], [Message("user", "你好"), Message("assistant", "回复 你好"),
+                                         Message("user", "继续")])
+        self.assertEqual(len(store.get_messages("a")), 4)
+
+    async def test_async_history_cancelled_before_save(self):
+        started = asyncio.Event()
+
+        async def slow(_):
+            started.set()
+            await asyncio.Event().wait()
+
+        store = InMemoryChatHistory()
+        conversation = RunnableWithMessageHistory(AsyncRunnableLambda(slow), store)
+        task = asyncio.create_task(conversation.ainvoke({"session_id": "a", "question": "hello"}))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertEqual(store.get_messages("a"), [])
 
 
 if __name__ == "__main__":

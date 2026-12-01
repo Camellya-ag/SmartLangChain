@@ -1,5 +1,6 @@
 """Explicit session histories and a runnable that manages conversational turns."""
 from abc import ABC, abstractmethod
+import asyncio
 from collections.abc import Mapping
 from contextlib import closing
 from os import PathLike, fspath
@@ -126,7 +127,7 @@ class RunnableWithMessageHistory(Runnable):
         self.store, self.input_key, self.history_key = store, input_key, history_key
         self.session_key, self.max_turns = session_key, max_turns
 
-    def invoke(self, value: Mapping[str, Any]) -> str:
+    def _validate_input(self, value: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
         if not isinstance(value, Mapping):
             raise TypeError("RunnableWithMessageHistory expects a mapping")
         session_id = value[self.session_key]
@@ -136,14 +137,34 @@ class RunnableWithMessageHistory(Runnable):
         question = value[self.input_key]
         if not isinstance(question, str):
             raise TypeError("The user input must be a string")
-        history = self.store.get_messages(session_id)
-        if self.max_turns is not None:
-            history = history[-2 * self.max_turns:] if self.max_turns else []
         chain_input = dict(value)
         del chain_input[self.session_key]
+        return session_id, question, chain_input
+
+    def _inject_history(self, chain_input: dict[str, Any], history: list[Message]) -> dict[str, Any]:
+        if self.max_turns is not None:
+            history = history[-2 * self.max_turns:] if self.max_turns else []
         chain_input[self.history_key] = list(history)
-        answer = self.runnable.invoke(chain_input)
+        return chain_input
+
+    @staticmethod
+    def _turn(question: str, answer: Any) -> tuple[Message, Message]:
         if not isinstance(answer, str):
             raise TypeError("The wrapped runnable must return a string")
-        self.store.append_turn(session_id, Message("user", question), Message("assistant", answer))
+        return Message("user", question), Message("assistant", answer)
+
+    def invoke(self, value: Mapping[str, Any]) -> str:
+        session_id, question, chain_input = self._validate_input(value)
+        self._inject_history(chain_input, self.store.get_messages(session_id))
+        answer = self.runnable.invoke(chain_input)
+        self.store.append_turn(session_id, *self._turn(question, answer))
+        return answer
+
+    async def ainvoke(self, value: Mapping[str, Any]) -> str:
+        session_id, question, chain_input = self._validate_input(value)
+        history = await asyncio.to_thread(self.store.get_messages, session_id)
+        self._inject_history(chain_input, history)
+        answer = await self.runnable.ainvoke(chain_input)
+        user, assistant = self._turn(question, answer)
+        await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
         return answer

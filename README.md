@@ -61,7 +61,7 @@ async def main():
 asyncio.run(main())
 ```
 
-默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory` 当前通过同步包装器在线程中运行，不能包装仅支持异步的步骤。异步函数需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用。
+默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
@@ -141,7 +141,19 @@ agent = ToolAgent(model, registry, max_rounds=5, max_tool_calls=10)
 print(agent.invoke("2 加 3 等于多少？"))
 ```
 
-模型生成工具调用后，Agent 会校验同一批次的名称与参数，再顺序执行已注册工具并把结果发回模型。`max_rounds` 限制模型请求次数，`max_tool_calls` 限制工具调用总数；最后一轮如果仍要求工具调用会直接报错。工具函数异常或返回结果无法序列化时会中止，已执行的工具副作用不会回滚，也不会自动重试。**调用 Agent 即允许其自动执行注册工具**：只注册可信、适合自动执行的工具；如需审批、隔离或权限控制，需由调用方实现。当前 Agent 每次调用使用独立临时对话，不自动连接会话记忆；真实服务兼容性需自行验证。离线演示见 `examples/tool_agent.py`。
+模型生成工具调用后，Agent 会校验同一批次的名称与参数，再顺序执行已注册工具并把结果发回模型。`max_rounds` 限制模型请求次数，`max_tool_calls` 限制工具调用总数；最后一轮如果仍要求工具调用会直接报错。工具函数异常或返回结果无法序列化时会中止，已执行的工具副作用不会回滚，也不会自动重试。**调用 Agent 即允许其自动执行注册工具**：只注册可信、适合自动执行的工具；如需审批、隔离或权限控制，需由调用方实现。真实服务兼容性需自行验证。
+
+Agent 可使用现有会话记忆包装器保存多轮对话：
+
+```python
+from smartlangchain import InMemoryChatHistory, RunnableWithMessageHistory
+
+conversation = RunnableWithMessageHistory(agent, InMemoryChatHistory(), max_turns=3)
+conversation.invoke({"session_id": "alice", "question": "2 加 3 等于多少？"})
+conversation.invoke({"session_id": "alice", "question": "刚才的结果是什么？"})
+```
+
+记忆仅保存用户问题和最终回答，**不保存中间工具请求和工具结果**；失败时不会添加对话轮次，但已发生的工具副作用仍存在。也可直接向 Agent 传入包含 `question` 和 `history`（用户、助手消息列表）的字典；系统提示只能通过 Agent 的 `system_prompt` 提供。完整离线演示见 `examples/tool_agent.py`。
 
 向量检索可用于 RAG 链，也可查看相似度分数：
 
