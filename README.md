@@ -6,6 +6,7 @@
 
 - **Runnable / Chain**：统一同步、异步和流式调用、顺序组合 `|`、批量调用和命名分支。
 - **RunnableBranch / RunnableAssign / RunnablePassthrough**：条件路由、计算并追加字典字段、原样传递数据。
+- **RunnableWithRetry**：为指定异常配置有限次数的重试和退避。
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
@@ -48,6 +49,7 @@ python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
 python examples/structured_output.py
+python examples/retry.py
 python -m unittest discover -s tests -v
 ```
 
@@ -72,6 +74,18 @@ print(pipeline.invoke({"question": "如何检索文档？"}))
 ```
 
 分支按顺序检查并执行第一个为 `True` 的条件，否则执行默认分支；条件必须返回布尔值。赋值组件保留原字段，拒绝覆盖已有键；各计算函数应将输入视为只读。同步字段计算依次执行，异步字段计算并发执行；计算失败不会返回结果，但已发生的函数副作用不会回滚。`RunnablePassthrough` 原样传递数据，也可在流式链中逐块透传。
+
+可对明确可重试的步骤配置重试：
+
+```python
+from smartlangchain import RunnableLambda, RunnableWithRetry
+
+operation = RunnableWithRetry(RunnableLambda(fetch_data), retry_exceptions=(TimeoutError,),
+                              max_attempts=3, initial_delay=0.5, backoff=2, max_delay=5)
+result = operation.invoke("query")
+```
+
+`fetch_data` 需由应用提供。`max_attempts` 包含首次调用；只有明确列出的异常才会重试，等待时间按配置增长，不含随机抖动。同步、异步和同步流式调用均支持；流式调用一旦输出任何分块，后续错误会直接抛出，避免重复输出。**重试可能重复产生网络请求、费用或副作用**，只应包装可安全重复的操作；特别是不要直接重试包含写入工具的 Agent 或整个记忆链。当前 HTTP 适配器将部分网络错误包装为 `RuntimeError`，选择异常类型时需考虑该范围。
 
 模型需要返回固定字段时，可使用结构化输出解析器：
 

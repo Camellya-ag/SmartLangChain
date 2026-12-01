@@ -16,6 +16,7 @@ from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import EnsembleRetriever, InMemoryRetriever
+from .retry import RunnableWithRetry
 from .tools import Tool, ToolRegistry
 from .tracing import TraceEvent, TracedRunnable
 from .vectorstores import InMemoryVectorStore, VectorStoreRetriever
@@ -31,4 +32,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
            "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
-           "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser"]
+           "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry"]

@@ -30,3 +30,4 @@ jobs:
       - run: python examples/embedding_cache.py
       - run: python examples/routing.py
       - run: python examples/structured_output.py
+      - run: python examples/retry.py
