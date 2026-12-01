@@ -477,7 +477,15 @@ second = conversation.invoke({"session_id": "alice", "question": "它有什么�
 print(second["retrieval_query"], second["answer"], second["documents"])
 ```
 
-改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。`examples/conversational_rag.py` 使用聊天提示展示如何把历史交给改写模型；默认使用预设回复，配置聊天模型环境变量后可运行 `python examples/conversational_rag.py --real-model`。加上 `--interactive` 可连续输入问题，输入 `exit` 或 `退出` 结束；记忆仅保存在当前进程，改写只使用最近三轮。示例资料固定为 `guide.md` 的一段文本，使用离线词项检索；离线模型的改写和回答均为预设文本，不会理解自定义问题。真实模式每次追问可能发起改写和回答两次请求，并发送历史与检索资料。
+改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。
+
+`examples/conversational_rag.py` 使用离线词项检索，默认读取内置示例资料。加上 `--directory ./my-docs` 可递归读取自己的 UTF-8 `.txt` 和 `.md` 文件，`--top-k` 控制最多使用的片段数；输出文件路径相对于指定目录。使用 `--interactive` 连续提问，输入 `exit` 或 `退出` 结束：
+
+```bash
+python examples/conversational_rag.py --interactive --directory ./my-docs
+```
+
+记忆仅保存在当前进程，改写只使用最近三轮。离线模式将上一轮问题和当前问题拼接进行检索，回答仍为预设文本；这种简单拼接不理解指代，可能引入无关词。配置聊天模型环境变量并加上 `--real-model` 后，示例使用聊天模型改写并生成回答；每次追问可能发起两次请求，并发送历史与检索资料。检索仍是词项匹配，改写后的问题和来源会一并显示，方便检查效果。
 
 多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})` 或对应的异步 `conversation.astream_events(...)`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后，异步存储写入开始后取消也可能仍会完成。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py` 和 `examples/async_streaming_rag.py`。
 
