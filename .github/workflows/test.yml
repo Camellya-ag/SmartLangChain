@@ -16,3 +16,4 @@ jobs:
       - run: python examples/basic_rag.py
       - run: python examples/conversation.py
       - run: python examples/tools.py
+      - run: python examples/vector_rag.py

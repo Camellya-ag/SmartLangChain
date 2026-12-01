@@ -9,10 +9,11 @@
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
+- **Embeddings / InMemoryVectorStore**：可替换的向量化接口、内存余弦相似度检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 
-这是教学性质的最小实现：命名分支顺序执行；检索基于词频，不是向量嵌入；目前没有流式、异步、模型自动工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
+这是教学性质的最小实现：命名分支顺序执行；内置哈希向量只反映词项而非语义；目前没有流式、异步、模型自动工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
 ## 安装与快速开始
 
@@ -25,6 +26,7 @@ python -m pip install -e .
 python examples/basic_rag.py
 python examples/conversation.py
 python examples/tools.py
+python examples/vector_rag.py
 python -m unittest discover -s tests -v
 ```
 
@@ -100,6 +102,20 @@ print(registry.invoke({"name": "add", "arguments": {"a": 2, "b": 3}}))  # 5
 
 工具参数目前只支持 `str`、`int`、`float`、`bool` 四种基础类型和具名参数，缺失、额外或类型错误的参数会在执行前报错；工具自身的异常会向上传播。工具函数在当前进程以调用方权限运行，不提供沙箱。注册表只分发显式注册的工具，模型适配器尚不能自动接收或执行工具调用；调用方应自行决定是否执行。
 
+向量检索可用于 RAG 链，也可查看相似度分数：
+
+```python
+from smartlangchain import Document, HashEmbeddings, InMemoryVectorStore
+
+store = InMemoryVectorStore(HashEmbeddings())
+store.add_documents([Document("检索器查找文档"), Document("模板组合提示")])
+print(store.similarity_search_with_score("检索文档", k=2))
+retriever = store.as_retriever(k=1, min_score=0.1)
+print(retriever.invoke("检索文档"))
+```
+
+`HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引只保存在内存，使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
+
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
 
 ```bash
@@ -117,4 +133,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索异步与流式执行、可扩展检索、模型工具调用和 Agent；这些是规划，当前版本尚未实现。
+项目将逐步探索异步与流式执行、向量索引持久化、模型工具调用和 Agent；这些是规划，当前版本尚未实现。
