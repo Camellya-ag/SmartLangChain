@@ -10,6 +10,7 @@
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
+- **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
@@ -41,6 +42,7 @@ python examples/tracing.py
 python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
+python examples/evaluate_retrieval.py
 python -m unittest discover -s tests -v
 ```
 
@@ -280,6 +282,19 @@ documents = hybrid.invoke("检索文档")
 ```
 
 融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source` 和 `start` 去重，保留首次出现的文档；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
+
+检索质量可以使用人工标注的查询集进行评估：
+
+```python
+from smartlangchain import RetrievalEvaluator, RetrievalExample
+
+cases = [RetrievalExample("检索文档", {"retrieval.md"}),
+         RetrievalExample("提示模板", {"prompt.md"})]
+report = RetrievalEvaluator(hybrid, k=2).evaluate(cases)
+print(report.hit_rate, report.precision, report.recall, report.mean_reciprocal_rank)
+```
+
+默认以文档元数据中的 `source` 作为 ID，可通过 `document_id=` 指定其他字符串标识。评测只看前 `k` 条：Precision@k 的分母固定为 `k`，不足 `k` 条按未命中计算；Recall@k 是命中的不同相关 ID 占标注 ID 的比例；MRR@k 使用第一个相关结果的倒数排名；Hit@k 表示至少命中一条。重复 ID 占用排名但只计算一次命中；汇总值为各查询指标的算术平均。每条样例必须至少有一个相关 ID，检索失败或缺少 ID 会直接报错。小型演示集只能验证流程，不代表真实业务质量；也可使用 `aevaluate` 调用异步检索器。
 
 索引可以保存为本地 JSON 快照，并在后续启动时恢复，无需重新嵌入已保存文档：
 

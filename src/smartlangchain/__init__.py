@@ -6,6 +6,7 @@ from .chains import ConversationalRetrievalQA, RetrievalQA
 from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
+from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExample, RetrievalReport
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
@@ -26,4 +27,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
-           "EnsembleRetriever"]
+           "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator"]
