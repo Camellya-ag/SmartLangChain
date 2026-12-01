@@ -56,6 +56,33 @@ class RoutingTest(unittest.TestCase):
 
 
 class AsyncRoutingTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_stream_routes_and_closes(self):
+        closed = []
+
+        class Pieces(Runnable):
+            def invoke(self, value):
+                return "complete"
+
+            async def astream(self, value):
+                try:
+                    yield "a"
+                    yield "b"
+                finally:
+                    closed.append(True)
+
+        async def condition(value):
+            return value == "yes"
+
+        branch = RunnableBranch([(AsyncRunnableLambda(condition), Pieces())], default=lambda _: "no")
+        stream = (branch | RunnablePassthrough()).astream("yes")
+        self.assertEqual(await anext(stream), "a")
+        await stream.aclose()
+        self.assertEqual(closed, [True])
+        self.assertEqual([chunk async for chunk in branch.astream("no")], ["no"])
+        invalid = RunnableBranch([(lambda _: 1, Pieces())], default=lambda _: "no")
+        with self.assertRaises(TypeError):
+            _ = [chunk async for chunk in invalid.astream("yes")]
+
     async def test_async_branch_conditions_and_actions(self):
         async def condition(value):
             return value > 0

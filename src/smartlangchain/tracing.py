@@ -1,6 +1,6 @@
 """Opt-in lifecycle events without capturing prompts, results, or exception messages."""
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from dataclasses import dataclass
 import inspect
 import time
@@ -17,7 +17,7 @@ from .tools import ToolRegistry
 class TraceEvent:
     run_id: str
     name: str
-    operation: Literal["invoke", "ainvoke", "stream", "transform"]
+    operation: Literal["invoke", "ainvoke", "stream", "transform", "astream", "atransform"]
     phase: Literal["start", "end", "error", "cancelled"]
     elapsed_seconds: float | None = None
     error_type: str | None = None
@@ -97,6 +97,32 @@ class TracedRunnable(Runnable):
 
     def transform(self, chunks: Iterator[Any]) -> Iterator[Any]:
         yield from self._trace_stream("transform", lambda: self.runnable.transform(chunks))
+
+    async def _atrace_stream(self, operation: str,
+                             create_iterator: Callable[[], AsyncIterator[Any]]) -> AsyncIterator[Any]:
+        run_id, started = self._start(operation)
+        try:
+            chunks = create_iterator()
+            try:
+                async for chunk in chunks:
+                    yield chunk
+            finally:
+                close = getattr(chunks, "aclose", None)
+                if close:
+                    await close()
+        except (GeneratorExit, asyncio.CancelledError):
+            self._finish(run_id, started, operation, "cancelled")
+            raise
+        except BaseException as exc:
+            self._finish(run_id, started, operation, "error", exc)
+            raise
+        self._finish(run_id, started, operation, "end")
+
+    def astream(self, value: Any) -> AsyncIterator[Any]:
+        return self._atrace_stream("astream", lambda: self.runnable.astream(value))
+
+    def atransform(self, chunks: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        return self._atrace_stream("atransform", lambda: self.runnable.atransform(chunks))
 
 
 class _ToolModelRunnable(Runnable):

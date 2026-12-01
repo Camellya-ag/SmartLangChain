@@ -83,6 +83,69 @@ class TraceTest(unittest.TestCase):
 
 
 class AsyncTraceTest(unittest.IsolatedAsyncioTestCase):
+    async def test_async_stream_and_transform_trace_lifecycle(self):
+        events = []
+        closed = []
+
+        class Pieces(Runnable):
+            def invoke(self, value):
+                return "complete"
+
+            async def astream(self, value):
+                try:
+                    yield "a"
+                    yield "b"
+                finally:
+                    closed.append(True)
+
+        source = TracedRunnable(Pieces(), events.append, name="source")
+        parser = TracedRunnable(StringOutputParser(), events.append, name="parser")
+        self.assertEqual([chunk async for chunk in (source | parser).astream(None)], ["a", "b"])
+        self.assertEqual([(e.operation, e.phase) for e in events],
+                         [("atransform", "start"), ("astream", "start"),
+                          ("astream", "end"), ("atransform", "end")])
+        events.clear()
+        stream = (source | parser).astream(None)
+        self.assertEqual(await anext(stream), "a")
+        await stream.aclose()
+        self.assertEqual([(e.operation, e.phase) for e in events[-2:]],
+                         [("astream", "cancelled"), ("atransform", "cancelled")])
+        self.assertEqual(closed, [True, True])
+
+    async def test_async_stream_error_and_task_cancellation(self):
+        events = []
+        started = asyncio.Event()
+        closed = asyncio.Event()
+
+        class Waiting(Runnable):
+            def invoke(self, value):
+                raise NotImplementedError
+
+            async def astream(self, value):
+                try:
+                    if value == "error":
+                        raise ValueError("secret")
+                    started.set()
+                    await asyncio.Event().wait()
+                    yield value
+                finally:
+                    closed.set()
+
+        traced = TracedRunnable(Waiting(), events.append, name="wait")
+        with self.assertRaises(ValueError):
+            _ = [chunk async for chunk in traced.astream("error")]
+        self.assertEqual((events[-1].phase, events[-1].error_type), ("error", "ValueError"))
+        self.assertNotIn("secret", repr(events))
+        events.clear()
+        closed.clear()
+        task = asyncio.create_task(anext(traced.astream("wait")))
+        await started.wait()
+        task.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await task
+        self.assertTrue(closed.is_set())
+        self.assertEqual([event.phase for event in events], ["start", "cancelled"])
+
     async def test_async_success_and_cancellation(self):
         events = []
         started = asyncio.Event()

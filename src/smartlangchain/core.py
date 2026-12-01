@@ -261,11 +261,25 @@ class RunnableBranch(Runnable):
     def stream(self, value: Any) -> Iterator[Any]:
         yield from self._select(value).stream(value)
 
-    async def ainvoke(self, value: Any) -> Any:
+    async def _aselect(self, value: Any) -> Runnable:
         for condition, branch in self.branches:
             if self._condition(await condition.ainvoke(value)):
-                return await branch.ainvoke(value)
-        return await self.default.ainvoke(value)
+                return branch
+        return self.default
+
+    async def ainvoke(self, value: Any) -> Any:
+        return await (await self._aselect(value)).ainvoke(value)
+
+    async def astream(self, value: Any) -> AsyncIterator[Any]:
+        branch = await self._aselect(value)
+        chunks = branch.astream(value)
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
 
 
 class RunnableAssign(Runnable):

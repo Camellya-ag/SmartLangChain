@@ -23,7 +23,7 @@
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / AsyncTool / ToolRegistry**：把带类型标注的同步或异步函数封装为工具，校验参数并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
-- **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
+- **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步及其流式调用。
 - **RetrievalQA / ConversationalRetrievalQA**：组合检索器、提示词和模型，支持返回参考文档与多轮追问改写。
 - **MapReduceDocuments**：逐篇处理文档，再将结果汇总，支持受限并发的异步映射。
 
@@ -216,6 +216,8 @@ asyncio.run(main())
 默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数或带异步 `__call__` 的对象需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用；如果包装的函数意外返回未等待对象，组件会抛出 `TypeError`。
 
 自定义组件可实现 `async def astream(self, value)` 逐块输出，并用 `async for` 消费链的 `astream`；离线示例见 `examples/async_streaming.py`。`StringOutputParser` 和 `RunnablePassthrough` 逐块传递；其他组件默认先缓冲全部输入，多块输入仅支持拼接字符串，空流不会调用下游。之后调用组件的 `astream`，其默认实现通过 `ainvoke` 返回一个完整结果。`RunnableWithRetry` 和 `RunnableWithFallbacks` 会透传其内部组件的异步流。默认异步流不会调用同步 `stream`，因此现有 HTTP 模型的 `astream` 暂时返回完整结果，并不实现网络流式输出。提前退出时应显式调用 `await stream.aclose()`（或使用 `contextlib.aclosing`）；关闭、失败和取消会向上游传递。取消无法强制停止已在线程中运行的同步工作。
+
+`RunnableBranch` 会异步判断条件，再透传所选分支的异步流；`TracedRunnable` 也保留分块，并用 `astream` 或 `atransform` 作为追踪事件的操作名。异步流正常完成、失败或提前关闭时分别报告 `end`、`error` 或 `cancelled`。
 
 兼容 Chat Completions 的模型可通过同步流式接口逐段输出：
 
