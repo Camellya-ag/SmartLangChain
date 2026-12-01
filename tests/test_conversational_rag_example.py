@@ -25,7 +25,9 @@ class ConversationalRagExampleTest(unittest.TestCase):
         environment = {"SMARTLANGCHAIN_API_KEY": "secret", "SMARTLANGCHAIN_BASE_URL": "https://example.test/v1",
                        "SMARTLANGCHAIN_MODEL": "chat"}
         output = io.StringIO()
-        with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", [str(EXAMPLE), "--real-model"]), \
+        args = [str(EXAMPLE), "--real-model", "--interactive"]
+        with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", args), \
+                patch("builtins.input", side_effect=["检索器是什么？", "  ", "它有什么作用？", "exit"]), \
                 patch("urllib.request.urlopen", side_effect=respond), contextlib.redirect_stdout(output):
             runpy.run_path(str(EXAMPLE), run_name="__main__")
         self.assertEqual(len(requests), 3)

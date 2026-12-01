@@ -10,6 +10,7 @@ from smartlangchain import (ChatPromptTemplate, ConversationalRetrievalQA, Docum
 def main():
     parser = argparse.ArgumentParser(description="演示使用历史改写多轮检索问题，默认离线运行。")
     parser.add_argument("--real-model", action="store_true", help="使用兼容的聊天模型服务")
+    parser.add_argument("--interactive", action="store_true", help="连续输入问题；输入 exit 或退出结束")
     args = parser.parse_args()
     if args.real_model:
         names = ("SMARTLANGCHAIN_API_KEY", "SMARTLANGCHAIN_BASE_URL", "SMARTLANGCHAIN_MODEL")
@@ -34,12 +35,28 @@ def main():
     chain = ConversationalRetrievalQA(qa, question_rewriter=rewrite_prompt | rewrite_model)
     conversation = RunnableWithMessageHistory(chain, InMemoryChatHistory(), output_key="answer", max_turns=3)
 
-    for question in ("检索器是什么？", "它有什么作用？"):
+    def ask(question):
         result = conversation.invoke({"session_id": "demo", "question": question})
         print("原问题：", question)
         print("检索问题：", result["retrieval_query"])
         print("回答：", result["answer"])
         print("来源：", [document.metadata["source"] for document in result["documents"]])
+
+    if args.interactive:
+        print("输入问题，输入 exit 或退出结束。")
+        while True:
+            try:
+                question = input("问题：").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if question.lower() == "exit" or question == "退出":
+                break
+            if question:
+                ask(question)
+    else:
+        for question in ("检索器是什么？", "它有什么作用？"):
+            ask(question)
 
 
 if __name__ == "__main__":
