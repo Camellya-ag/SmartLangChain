@@ -1,16 +1,16 @@
-"""Offline labelled retrieval evaluation; replace the tiny dataset for real use."""
-from smartlangchain import Document, InMemoryRetriever, RetrievalEvaluator, RetrievalExample
+"""Compare two offline retrievers on a tiny labelled dataset."""
+from smartlangchain import BM25Retriever, Document, InMemoryRetriever, RetrievalEvaluator, RetrievalExample
 
-documents = [Document("检索器查找相关文档", {"source": "retrieval.md"}),
-             Document("提示模板组合问题和上下文", {"source": "prompt.md"})]
-examples = [RetrievalExample("检索文档", {"retrieval.md"}),
-            RetrievalExample("提示模板", {"prompt.md"})]
+documents = [Document("apple banana banana banana", {"source": "mixed.txt"}),
+             Document("apple", {"source": "apple.txt"}),
+             Document("banana banana", {"source": "banana.txt"})]
+examples = [RetrievalExample("apple banana", {"banana.txt"}),
+            RetrievalExample("apple", {"apple.txt"})]
 
 if __name__ == "__main__":
-    report = RetrievalEvaluator(InMemoryRetriever(documents, k=2), k=2).evaluate(examples)
-    print(f"Hit@{report.k}: {report.hit_rate:.2f}")
-    print(f"Precision@{report.k}: {report.precision:.2f}")
-    print(f"Recall@{report.k}: {report.recall:.2f}")
-    print(f"MRR@{report.k}: {report.mean_reciprocal_rank:.2f}")
-    print(f"MAP@{report.k}: {report.mean_average_precision:.2f}")
-    print(f"NDCG@{report.k}: {report.mean_ndcg:.2f}")
+    for name, retriever in [("词项余弦", InMemoryRetriever(documents, k=2)),
+                            ("BM25", BM25Retriever(documents, k=2))]:
+        report = RetrievalEvaluator(retriever, k=2).evaluate(examples)
+        print(f"{name}: Hit@{report.k}={report.hit_rate:.2f}, MRR@{report.k}={report.mean_reciprocal_rank:.2f}")
+        for case in report.cases:
+            print(f"  {case.question}: 返回={list(case.retrieved_ids)}, 标注={sorted(case.relevant_ids)}, 命中={case.hit}")
