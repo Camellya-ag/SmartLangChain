@@ -34,7 +34,7 @@ class RetrievalQAExampleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "guide.md").write_text("用户资料：检索器查找文档。", encoding="utf-8")
             args = [str(EXAMPLE), "--real-model", "--directory", directory, "--question", "检索器如何查找文档？"]
-            with patch.dict(os.environ, environment), patch.object(sys, "argv", args), \
+            with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", args), \
                     patch("urllib.request.urlopen", side_effect=respond), contextlib.redirect_stdout(output):
                 runpy.run_path(str(EXAMPLE), run_name="__main__")
 
@@ -72,7 +72,7 @@ class RetrievalQAExampleTest(unittest.TestCase):
                            "SMARTLANGCHAIN_MODEL": "chat", "SMARTLANGCHAIN_EMBEDDING_MODEL": "embed"}
             for args, message in [(["--directory", directory], "没有可用"), (["--question", "  "], "问题不能为空")]:
                 errors = io.StringIO()
-                with self.subTest(args=args), patch.dict(os.environ, environment), \
+                with self.subTest(args=args), patch.dict(os.environ, environment, clear=True), \
                         patch.object(sys, "argv", [str(EXAMPLE), "--real-model", *args]), \
                         patch("urllib.request.urlopen") as send, contextlib.redirect_stderr(errors), \
                         self.assertRaises(SystemExit):
@@ -109,12 +109,45 @@ class RetrievalQAExampleTest(unittest.TestCase):
                     return respond(request, timeout)
                 args = [str(EXAMPLE), "--real-model", "--directory", directory, "--question", "query",
                         "--top-k", "2", "--min-score", threshold]
-                with self.subTest(threshold=threshold), patch.dict(os.environ, environment), \
+                with self.subTest(threshold=threshold), patch.dict(os.environ, environment, clear=True), \
                         patch.object(sys, "argv", args), patch("urllib.request.urlopen", side_effect=response_for_query), \
                         contextlib.redirect_stdout(output):
                     runpy.run_path(str(EXAMPLE), run_name="__main__")
                 self.assertEqual(output.getvalue().count("参考文件 ["), expected_count)
                 self.assertEqual(any(url.endswith("/chat/completions") for url in requests), expect_chat)
+
+    def test_separate_embedding_credentials_and_incomplete_configuration(self):
+        requests = []
+
+        def respond(request, timeout):
+            requests.append((request.full_url, request.get_header("Authorization")))
+            payload = json.loads(request.data)
+            if request.full_url.endswith("/embeddings"):
+                data = {"data": [{"index": i, "embedding": [1.0]} for i in range(len(payload["input"]))]}
+            else:
+                data = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}
+            return io.BytesIO(json.dumps(data).encode())
+
+        environment = {"SMARTLANGCHAIN_API_KEY": "chat-secret", "SMARTLANGCHAIN_BASE_URL": "https://chat.test/v1",
+                       "SMARTLANGCHAIN_MODEL": "chat", "SMARTLANGCHAIN_EMBEDDING_MODEL": "embed",
+                       "SMARTLANGCHAIN_EMBEDDING_API_KEY": "embedding-secret",
+                       "SMARTLANGCHAIN_EMBEDDING_BASE_URL": "https://embedding.test/v1"}
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "guide.txt").write_text("文档", encoding="utf-8")
+            args = [str(EXAMPLE), "--real-model", "--directory", directory]
+            with patch.dict(os.environ, environment, clear=True), patch.object(sys, "argv", args), \
+                    patch("urllib.request.urlopen", side_effect=respond), contextlib.redirect_stdout(io.StringIO()):
+                runpy.run_path(str(EXAMPLE), run_name="__main__")
+            self.assertEqual(requests, [("https://embedding.test/v1/embeddings", "Bearer embedding-secret"),
+                                        ("https://embedding.test/v1/embeddings", "Bearer embedding-secret"),
+                                        ("https://chat.test/v1/chat/completions", "Bearer chat-secret")])
+            for missing in ("SMARTLANGCHAIN_EMBEDDING_API_KEY", "SMARTLANGCHAIN_EMBEDDING_BASE_URL"):
+                incomplete = {key: value for key, value in environment.items() if key != missing}
+                with self.subTest(missing=missing), patch.dict(os.environ, incomplete, clear=True), \
+                        patch.object(sys, "argv", args), patch("urllib.request.urlopen") as send, \
+                        contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    runpy.run_path(str(EXAMPLE), run_name="__main__")
+                send.assert_not_called()
 
 
 if __name__ == "__main__":

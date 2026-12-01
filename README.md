@@ -622,7 +622,9 @@ python examples/retrieval_qa.py --real-model --directory ./my-docs --question "�
 
 `--directory` 可省略，默认读取 `examples/data`；目录会递归读取 UTF-8 编码的 `.txt` 和 `.md` 文件。`--top-k 3` 可将最多三个片段传给模型，输出中的编号与提示词中的来源编号对应。真实模型模式还可设置 `--min-score 0.5` 过滤余弦相似度低于阈值的片段；阈值范围为 -1 到 1，默认不过滤，应根据嵌入模型和资料调整。没有结果时不会调用聊天模型。
 
-真实模型模式每次运行都会重新嵌入资料并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时使用离线词项检索和固定提示，即使环境变量已设置也不会发送网络请求；`--min-score` 不适用于离线模式。来源可能相关性较低，模型回答也未经过核实。
+默认情况下嵌入模型与聊天模型使用相同地址和密钥。如果嵌入模型使用其他服务，请**同时**设置 `SMARTLANGCHAIN_EMBEDDING_BASE_URL` 和 `SMARTLANGCHAIN_EMBEDDING_API_KEY`；只设置其中一个会报错。聊天模型仍使用 `SMARTLANGCHAIN_BASE_URL` 和 `SMARTLANGCHAIN_API_KEY`。
+
+真实模型模式每次运行都会重新嵌入资料并发送问题，可能产生费用。省略 `--real-model` 时使用离线词项检索和固定提示，即使环境变量已设置也不会发送网络请求；`--min-score` 不适用于离线模式。来源可能相关性较低，模型回答也未经过核实。
 
 重复构建索引或检索时，可以给嵌入模型加上内存缓存：
 

@@ -42,10 +42,20 @@ def main():
         missing = [name for name in names if not os.environ.get(name, "").strip()]
         if missing:
             parser.error("使用 --real-model 前请设置：" + ", ".join(missing))
-        credentials = {"api_key": os.environ["SMARTLANGCHAIN_API_KEY"],
-                       "base_url": os.environ["SMARTLANGCHAIN_BASE_URL"]}
-        embeddings = OpenAICompatibleEmbeddings(model=os.environ["SMARTLANGCHAIN_EMBEDDING_MODEL"], **credentials)
-        model = OpenAICompatibleChatModel(model=os.environ["SMARTLANGCHAIN_MODEL"], **credentials)
+        embedding_key = os.environ.get("SMARTLANGCHAIN_EMBEDDING_API_KEY")
+        embedding_url = os.environ.get("SMARTLANGCHAIN_EMBEDDING_BASE_URL")
+        if embedding_key is not None or embedding_url is not None:
+            if not embedding_key or not embedding_key.strip() or not embedding_url or not embedding_url.strip():
+                parser.error("独立嵌入服务需同时设置 SMARTLANGCHAIN_EMBEDDING_API_KEY 和 "
+                             "SMARTLANGCHAIN_EMBEDDING_BASE_URL")
+        else:
+            embedding_key = os.environ["SMARTLANGCHAIN_API_KEY"]
+            embedding_url = os.environ["SMARTLANGCHAIN_BASE_URL"]
+        embeddings = OpenAICompatibleEmbeddings(model=os.environ["SMARTLANGCHAIN_EMBEDDING_MODEL"],
+                                                 api_key=embedding_key, base_url=embedding_url)
+        model = OpenAICompatibleChatModel(model=os.environ["SMARTLANGCHAIN_MODEL"],
+                                          api_key=os.environ["SMARTLANGCHAIN_API_KEY"],
+                                          base_url=os.environ["SMARTLANGCHAIN_BASE_URL"])
         store = InMemoryVectorStore(embeddings)
         store.add_documents(chunks)
         retriever = store.as_retriever(k=args.top_k, min_score=args.min_score)
