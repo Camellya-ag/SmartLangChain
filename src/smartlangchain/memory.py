@@ -1,6 +1,10 @@
 """Explicit session histories and a runnable that manages conversational turns."""
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
+from contextlib import closing
+from os import PathLike, fspath
+from os.path import abspath
+import sqlite3
 from typing import Any
 
 from .core import Runnable, as_runnable
@@ -28,6 +32,13 @@ def _validate_session_id(session_id: str) -> None:
         raise ValueError("session_id must be a nonempty string")
 
 
+def _validate_turn(user: Message, assistant: Message) -> None:
+    if not isinstance(user, Message) or user.role != "user":
+        raise ValueError("user must be a user Message")
+    if not isinstance(assistant, Message) or assistant.role != "assistant":
+        raise ValueError("assistant must be an assistant Message")
+
+
 class InMemoryChatHistory(ChatHistoryStore):
     """Process-local history store; not persistent or safe for concurrent access."""
 
@@ -40,15 +51,58 @@ class InMemoryChatHistory(ChatHistoryStore):
 
     def append_turn(self, session_id: str, user: Message, assistant: Message) -> None:
         _validate_session_id(session_id)
-        if not isinstance(user, Message) or user.role != "user":
-            raise ValueError("user must be a user Message")
-        if not isinstance(assistant, Message) or assistant.role != "assistant":
-            raise ValueError("assistant must be an assistant Message")
+        _validate_turn(user, assistant)
         self._sessions.setdefault(session_id, []).extend([user, assistant])
 
     def clear(self, session_id: str) -> None:
         _validate_session_id(session_id)
         self._sessions.pop(session_id, None)
+
+
+class SQLiteChatHistory(ChatHistoryStore):
+    """File-backed history. Each operation uses its own SQLite connection."""
+
+    def __init__(self, path: str | PathLike[str], timeout: float = 5.0) -> None:
+        path = fspath(path)
+        if not isinstance(path, str) or not path.strip() or path == ":memory:" or path.startswith("file:"):
+            raise ValueError("path must be a nonempty SQLite file path, not an SQLite URI or :memory:")
+        if timeout <= 0:
+            raise ValueError("timeout must be positive")
+        self.path, self.timeout = abspath(path), timeout
+        with closing(self._connect()) as connection, connection:
+            connection.execute("""CREATE TABLE IF NOT EXISTS smartlangchain_turns (
+                id INTEGER PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                user_content TEXT NOT NULL,
+                assistant_content TEXT NOT NULL
+            )""")
+            connection.execute("""CREATE INDEX IF NOT EXISTS smartlangchain_turns_session_id
+                ON smartlangchain_turns (session_id, id)""")
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=self.timeout)
+
+    def get_messages(self, session_id: str) -> list[Message]:
+        _validate_session_id(session_id)
+        with closing(self._connect()) as connection:
+            turns = connection.execute(
+                "SELECT user_content, assistant_content FROM smartlangchain_turns "
+                "WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
+        return [message for user, assistant in turns
+                for message in (Message("user", user), Message("assistant", assistant))]
+
+    def append_turn(self, session_id: str, user: Message, assistant: Message) -> None:
+        _validate_session_id(session_id)
+        _validate_turn(user, assistant)
+        with closing(self._connect()) as connection, connection:
+            connection.execute(
+                "INSERT INTO smartlangchain_turns (session_id, user_content, assistant_content) VALUES (?, ?, ?)",
+                (session_id, user.content, assistant.content))
+
+    def clear(self, session_id: str) -> None:
+        _validate_session_id(session_id)
+        with closing(self._connect()) as connection, connection:
+            connection.execute("DELETE FROM smartlangchain_turns WHERE session_id = ?", (session_id,))
 
 
 class RunnableWithMessageHistory(Runnable):

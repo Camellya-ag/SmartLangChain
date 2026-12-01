@@ -9,9 +9,9 @@
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
-- **ChatHistoryStore / RunnableWithMessageHistory**：按会话保存已完成的对话轮次，并向聊天提示注入历史。
+- **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 
-这是教学性质的最小实现：命名分支顺序执行；检索基于词频，不是向量嵌入；目前没有流式、异步、持久化、工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
+这是教学性质的最小实现：命名分支顺序执行；检索基于词频，不是向量嵌入；目前没有流式、异步、工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
 ## 安装与快速开始
 
@@ -69,6 +69,19 @@ store.clear("alice")         # 只清除该会话
 
 `session_id` 由调用方提供并负责隔离；`history` 由包装器注入，不应同时传入。包装器仅在链成功返回字符串时保存一对用户和助手消息；链抛错或返回其他类型时不会记录该轮。`max_turns` 限制传入模型的历史轮数，不删除存储内容；省略时传入全部历史。内存存储在进程退出后丢失，不支持并发访问。自定义存储可实现 `ChatHistoryStore`；其 `append_turn` 应原子地保存两个消息。请勿在不可信用户之间共享会话 ID，真实服务还需自行控制存储大小、访问权限及隐私。
 
+要在进程退出后保留对话，可将存储替换为 SQLite（路径的父目录须已存在）：
+
+```python
+from smartlangchain import SQLiteChatHistory, RunnableWithMessageHistory
+
+store = SQLiteChatHistory("conversation.sqlite3")
+conversation = RunnableWithMessageHistory(chain, store, max_turns=3)
+conversation.invoke({"session_id": "alice", "role": "编程助手", "question": "你好"})
+# 重新创建 SQLiteChatHistory 并使用相同路径和 session_id 后可读取之前的历史。
+```
+
+每一轮作为一条数据库记录原子写入；操作使用独立数据库连接。并发请求虽然不会写出半轮消息，但同一会话的并发请求可能读取相同的旧历史，因此如需严格顺序，调用方应按会话串行化整个调用。`clear` 删除数据库记录，但不保证物理擦除磁盘内容；数据库包含明文对话，请自行保护文件和备份。存储错误会向调用方抛出。`:memory:` 和 SQLite URI 不受支持，请用 `InMemoryChatHistory` 进行临时存储。
+
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
 
 ```bash
@@ -86,4 +99,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索持久化记忆、异步与流式执行、可扩展检索、工具调用和 Agent；这些是规划，当前版本尚未实现。
+项目将逐步探索异步与流式执行、可扩展检索、工具调用和 Agent；这些是规划，当前版本尚未实现。

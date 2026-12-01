@@ -3,7 +3,7 @@
 from .core import Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .messages import Message
-from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory
+from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
 from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, StringOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
@@ -13,4 +13,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "TextSplitter", "FakeChatModel", "OpenAICompatibleChatModel",
            "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
-           "InMemoryChatHistory", "RunnableWithMessageHistory"]
+           "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory"]
