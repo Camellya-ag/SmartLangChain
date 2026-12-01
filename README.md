@@ -13,6 +13,7 @@
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
+- **CachedEmbeddings**：按模型命名空间缓存文档和查询向量，减少重复计算。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
@@ -43,6 +44,7 @@ python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
 python examples/evaluate_retrieval.py
+python examples/embedding_cache.py
 python -m unittest discover -s tests -v
 ```
 
@@ -333,6 +335,20 @@ print(store.as_retriever(k=1).invoke("怎样找到文档？"))
 ```
 
 适配器按批发送文本并按返回的索引还原顺序，不自动重试；批量大小与模型名称应按服务商要求配置。文档和查询会发送到配置的服务并可能产生费用。该适配器仅覆盖常见的浮点向量响应格式，具体兼容性取决于服务商；不同模型、维度或配置的向量不应混用。
+
+重复构建索引或检索时，可以给嵌入模型加上内存缓存：
+
+```python
+from smartlangchain import CachedEmbeddings, HashEmbeddings, InMemoryEmbeddingCache
+
+cache = InMemoryEmbeddingCache(max_entries=1000)
+embeddings = CachedEmbeddings(HashEmbeddings(128), cache, namespace="hash-v1-dim128")
+embeddings.embed_documents(["检索文档", "检索文档"])  # 同批重复文本只计算一次
+embeddings.embed_query("检索文档")  # 查询缓存与文档缓存独立
+cache.clear()
+```
+
+`namespace` 应标识模型、版本、维度和影响嵌入结果的配置；重用错误的命名空间会导致错误结果。缓存按最近使用顺序淘汰，只保存在本进程；底层缓存操作支持多线程，但同时发生的未命中可能重复请求模型，`clear()` 也不会取消进行中的请求。缓存键使用文本哈希，但哈希及向量仍可能暴露信息，不应作为隐私保护机制。失败或无效批次不会写入部分新向量。
 
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
 
