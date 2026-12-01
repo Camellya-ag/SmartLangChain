@@ -14,6 +14,7 @@
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **MultiQueryRetriever**：将一个问题扩展为多个查询，并交替合并检索结果。
+- **RerankingRetriever**：使用自定义评分器对召回文档重新排序。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader / CSVLoader**：读取本地文本、Markdown 和 CSV，保留来源元数据供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
@@ -50,6 +51,7 @@ python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
 python examples/multi_query.py
+python examples/reranking.py
 python examples/map_reduce.py
 python examples/csv_retrieval.py
 python examples/evaluate_retrieval.py
@@ -415,6 +417,8 @@ documents = multi.invoke("如何找到相关资料？")
 ```
 
 查询生成器接收问题字符串并返回字符串列表，可替换为提示词、模型和解析器组成的链，离线示例见 `examples/multi_query.py`。默认先查询原问题，再按生成顺序查询；去除首尾空白及完全相同的查询，`max_queries` 限制总查询数（包含原问题），`include_original=False` 可关闭原问题查询。各路结果按名次逐轮交替合并，使用与 `EnsembleRetriever` 相同的默认文档标识去重，也可传 `key=`；这不是相关性重排序。异步调用并发执行各查询，使用共享检索器时需自行保证线程安全，失败会传播；额外查询可能增加延迟或费用。
+
+可使用 `RerankingRetriever(retriever, scorer, k=4)` 对召回文档重排序：评分器接收 `{"query": 问题, "document": 文档}`，返回有限实数，分数越高越靠前；同分保留原召回顺序。可选 `min_score` 按评分器的分数筛选，并用 `max_concurrency` 限制异步评分并发。评分器收到文档副本，返回结果也与原召回文档隔离；任一评分失败则整个调用失败。此组件不提供内置重排模型，可接入应用自己的评分器；离线示例见 `examples/reranking.py`。
 
 两个关键词检索器也支持 `where={"group": "a"}`，匹配规则与向量检索相同，过滤发生在排名和 `k` 截取之前；BM25 的词频统计仅使用过滤后的文档。混合检索时，必须在每个分支分别配置过滤，例如 `BM25Retriever(chunks, where=where)` 和 `store.as_retriever(where=where)`；融合器不会自动把一个分支的过滤条件应用到其他分支。过滤条件在创建检索器时复制，不能代替应用的权限控制。
 

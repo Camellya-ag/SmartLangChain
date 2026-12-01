@@ -19,7 +19,7 @@ from .model_options import ChatGenerationOptions
 from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
-from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever, MultiQueryRetriever
+from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever, MultiQueryRetriever, RerankingRetriever
 from .retry import RunnableWithRetry
 from .tools import AsyncTool, Tool, ToolRegistry
 from .tracing import TraceEvent, TracedRunnable
@@ -34,7 +34,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA", "MapReduceDocuments",
-           "EnsembleRetriever", "BM25Retriever", "MultiQueryRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
+           "EnsembleRetriever", "BM25Retriever", "MultiQueryRetriever", "RerankingRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry", "RunnableWithFallbacks",
            "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError",

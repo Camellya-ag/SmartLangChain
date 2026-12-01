@@ -184,6 +184,70 @@ def _default_document_key(document: Document) -> Hashable:
             row if type(row) is int else None, start if type(start) is int else None)
 
 
+class RerankingRetriever(Runnable):
+    """Score retrieved documents against the query and return the highest-scoring ones."""
+
+    def __init__(self, retriever: Runnable | Callable, scorer: Runnable | Callable, *, k: int = 4,
+                 min_score: float | None = None, max_concurrency: int = 5):
+        for name, value in (("k", k), ("max_concurrency", max_concurrency)):
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{name} must be a positive integer")
+        self.min_score = self._score(min_score) if min_score is not None else None
+        self.retriever, self.scorer = as_runnable(retriever), as_runnable(scorer)
+        self.k, self.max_concurrency = k, max_concurrency
+
+    @staticmethod
+    def _score(value: Any) -> float:
+        if isinstance(value, bool) or not isinstance(value, Real):
+            raise ValueError("score must be a finite real number")
+        try:
+            result = float(value)
+        except OverflowError as exc:
+            raise ValueError("score must be a finite real number") from exc
+        if not math.isfinite(result):
+            raise ValueError("score must be a finite real number")
+        return result
+
+    @staticmethod
+    def _question(value: str) -> str:
+        if not isinstance(value, str):
+            raise TypeError("RerankingRetriever expects a string query")
+        if not value.strip():
+            raise ValueError("query must not be blank")
+        return value
+
+    @staticmethod
+    def _documents(value: Any) -> list[Document]:
+        if not isinstance(value, list) or not all(isinstance(doc, Document) and isinstance(doc.text, str) for doc in value):
+            raise TypeError("retriever must return a list of Documents with string text")
+        return deepcopy(value)
+
+    def _rank(self, documents: list[Document], scores: list[Any]) -> list[Document]:
+        if len(scores) != len(documents):
+            raise ValueError("scorer must return one score per document")
+        ranked = [(self._score(score), index) for index, score in enumerate(scores)]
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        return [documents[index] for score, index in ranked
+                if self.min_score is None or score >= self.min_score][:self.k]
+
+    def invoke(self, value: str) -> list[Document]:
+        question = self._question(value)
+        documents = self._documents(self.retriever.invoke(question))
+        if not documents:
+            return []
+        inputs = [{"query": question, "document": deepcopy(document)} for document in documents]
+        return self._rank(documents, self.scorer.batch(inputs))
+
+    async def ainvoke(self, value: str) -> list[Document]:
+        question = self._question(value)
+        documents = self._documents(await self.retriever.ainvoke(question))
+        if not documents:
+            return []
+        inputs = [{"query": question, "document": deepcopy(document)} for document in documents]
+        scores = await self.scorer.abatch(inputs, max_concurrency=self.max_concurrency)
+        return self._rank(documents, scores)
+
+
 class MultiQueryRetriever(Runnable):
     """Expand a question into queries and interleave deduplicated results."""
 
