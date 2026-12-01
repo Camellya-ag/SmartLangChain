@@ -2,6 +2,7 @@
 
 from .agents import (AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCall, ToolCallingModel,
                      ToolExecutionDenied, ToolExecutionRequest)
+from .chains import RetrievalQA
 from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
@@ -24,4 +25,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
-           "ToolExecutionRequest", "TraceEvent", "TracedRunnable"]
+           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA"]

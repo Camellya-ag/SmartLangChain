@@ -15,6 +15,7 @@
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 - **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
+- **RetrievalQA**：组合检索器、提示词和模型，返回回答与参考文档；没有检索结果时跳过模型。
 
 这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式工具调用或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
@@ -36,6 +37,7 @@ python examples/tool_agent.py
 python examples/streaming.py
 python examples/streaming_memory.py
 python examples/tracing.py
+python examples/retrieval_qa.py
 python -m unittest discover -s tests -v
 ```
 
@@ -229,6 +231,21 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 ```
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
+
+`RetrievalQA` 可将检索与回答组合为一步，并返回检索到的文档以便展示来源：
+
+```python
+from smartlangchain import FakeChatModel, RetrievalQA
+
+qa = RetrievalQA(store.as_retriever(k=2, min_score=0.1),
+                 FakeChatModel("示例回答：检索器用于查找相关文档 [1]。"))
+result = qa.invoke("检索器的作用是什么？")
+print(result["answer"])
+for document in result["documents"]:
+    print(document.metadata.get("source"), document.text)
+```
+
+返回的 `documents` 与提示中的 `[1]`、`[2]` 按顺序对应，但模型不一定会正确引用来源，需要应用自行验证。没有检索结果时返回固定提示且不会调用模型；向量检索应按实际情况设置 `min_score`，否则低相关性文档也可能被返回。默认提示要求模型把参考资料当作数据，这不能保证抵御提示注入。支持通过 `prompt=` 自定义提示、通过 `ainvoke` 组合异步组件；离线完整示例见 `examples/retrieval_qa.py`。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 
