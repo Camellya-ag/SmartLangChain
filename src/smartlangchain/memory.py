@@ -115,7 +115,8 @@ class RunnableWithMessageHistory(Runnable):
 
     def __init__(self, runnable: Runnable, store: ChatHistoryStore, *,
                  input_key: str = "question", history_key: str = "history",
-                 session_key: str = "session_id", max_turns: int | None = None):
+                 session_key: str = "session_id", max_turns: int | None = None,
+                 output_key: str | None = None):
         self.runnable = as_runnable(runnable)
         if not isinstance(store, ChatHistoryStore):
             raise TypeError("store must be a ChatHistoryStore")
@@ -124,8 +125,11 @@ class RunnableWithMessageHistory(Runnable):
             raise ValueError("input_key, history_key and session_key must be distinct nonempty strings")
         if max_turns is not None and (isinstance(max_turns, bool) or not isinstance(max_turns, int) or max_turns < 0):
             raise ValueError("max_turns must be a nonnegative integer or None")
+        if output_key is not None and (not isinstance(output_key, str) or not output_key):
+            raise ValueError("output_key must be a nonempty string or None")
         self.store, self.input_key, self.history_key = store, input_key, history_key
         self.session_key, self.max_turns = session_key, max_turns
+        self.output_key = output_key
 
     def _validate_input(self, value: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
         if not isinstance(value, Mapping):
@@ -153,15 +157,26 @@ class RunnableWithMessageHistory(Runnable):
             raise TypeError("The wrapped runnable must return a string")
         return Message("user", question), Message("assistant", answer)
 
-    def invoke(self, value: Mapping[str, Any]) -> str:
+    def _output_text(self, result: Any) -> str:
+        if self.output_key is not None:
+            if not isinstance(result, Mapping):
+                raise TypeError("The wrapped runnable must return a mapping when output_key is set")
+            result = result[self.output_key]
+        if not isinstance(result, str):
+            raise TypeError("The wrapped runnable answer must be a string")
+        return result
+
+    def invoke(self, value: Mapping[str, Any]) -> Any:
         session_id, question, chain_input = self._validate_input(value)
         self._inject_history(chain_input, self.store.get_messages(session_id))
-        answer = self.runnable.invoke(chain_input)
-        self.store.append_turn(session_id, *self._turn(question, answer))
-        return answer
+        result = self.runnable.invoke(chain_input)
+        self.store.append_turn(session_id, *self._turn(question, self._output_text(result)))
+        return result
 
     def stream(self, value: Mapping[str, Any]) -> Iterator[str]:
         """Stream text and save a turn only after the upstream completes successfully."""
+        if self.output_key is not None:
+            raise NotImplementedError("Streaming structured outputs with output_key is not supported")
         session_id, question, chain_input = self._validate_input(value)
         self._inject_history(chain_input, self.store.get_messages(session_id))
         chunks = iter(self.runnable.stream(chain_input))
@@ -178,11 +193,11 @@ class RunnableWithMessageHistory(Runnable):
                 close()
         self.store.append_turn(session_id, *self._turn(question, "".join(parts)))
 
-    async def ainvoke(self, value: Mapping[str, Any]) -> str:
+    async def ainvoke(self, value: Mapping[str, Any]) -> Any:
         session_id, question, chain_input = self._validate_input(value)
         history = await asyncio.to_thread(self.store.get_messages, session_id)
         self._inject_history(chain_input, history)
-        answer = await self.runnable.ainvoke(chain_input)
-        user, assistant = self._turn(question, answer)
+        result = await self.runnable.ainvoke(chain_input)
+        user, assistant = self._turn(question, self._output_text(result))
         await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
-        return answer
+        return result

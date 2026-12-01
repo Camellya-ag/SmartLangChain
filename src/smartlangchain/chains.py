@@ -1,8 +1,10 @@
 """Higher-level chains built from the core components."""
 from typing import Any
+from collections.abc import Mapping
 
 from .core import Runnable, as_runnable
 from .documents import Document
+from .messages import Message
 from .prompts import PromptTemplate
 
 
@@ -65,3 +67,39 @@ class RetrievalQA(Runnable):
             return {"answer": self.no_documents_answer, "documents": []}
         prompt = await self.prompt.ainvoke(self._prompt_input(question, documents))
         return {"answer": self._answer(await self.model.ainvoke(prompt)), "documents": documents}
+
+
+class ConversationalRetrievalQA(Runnable):
+    """Optionally rewrite follow-ups before retrieval and return the effective query."""
+
+    def __init__(self, qa: RetrievalQA, *, question_rewriter: Runnable | None = None):
+        if not isinstance(qa, RetrievalQA):
+            raise TypeError("qa must be a RetrievalQA")
+        self.qa = qa
+        self.question_rewriter = as_runnable(question_rewriter) if question_rewriter is not None else None
+
+    @staticmethod
+    def _input(value: Mapping[str, Any]) -> tuple[str, list[Message]]:
+        if not isinstance(value, Mapping):
+            raise TypeError("ConversationalRetrievalQA expects a question/history mapping")
+        question = RetrievalQA._question(value["question"])
+        history = value["history"]
+        if not isinstance(history, list) or not all(
+            isinstance(message, Message) and message.role in ("user", "assistant") for message in history
+        ):
+            raise TypeError("history must be a list of user or assistant Message objects")
+        return question, list(history)
+
+    def invoke(self, value: Mapping[str, Any]) -> dict[str, Any]:
+        question, history = self._input(value)
+        query = question
+        if history and self.question_rewriter is not None:
+            query = RetrievalQA._question(self.question_rewriter.invoke({"question": question, "history": history}))
+        return {**self.qa.invoke(query), "retrieval_query": query}
+
+    async def ainvoke(self, value: Mapping[str, Any]) -> dict[str, Any]:
+        question, history = self._input(value)
+        query = question
+        if history and self.question_rewriter is not None:
+            query = RetrievalQA._question(await self.question_rewriter.ainvoke({"question": question, "history": history}))
+        return {**(await self.qa.ainvoke(query)), "retrieval_query": query}

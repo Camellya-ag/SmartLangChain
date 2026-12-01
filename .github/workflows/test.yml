@@ -24,3 +24,4 @@ jobs:
       - run: python examples/streaming_memory.py
       - run: python examples/tracing.py
       - run: python examples/retrieval_qa.py
+      - run: python examples/conversational_rag.py

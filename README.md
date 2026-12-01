@@ -15,7 +15,7 @@
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 - **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
-- **RetrievalQA**：组合检索器、提示词和模型，返回回答与参考文档；没有检索结果时跳过模型。
+- **RetrievalQA / ConversationalRetrievalQA**：组合检索器、提示词和模型，支持返回参考文档与多轮追问改写。
 
 这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式工具调用或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
@@ -38,6 +38,7 @@ python examples/streaming.py
 python examples/streaming_memory.py
 python examples/tracing.py
 python examples/retrieval_qa.py
+python examples/conversational_rag.py
 python -m unittest discover -s tests -v
 ```
 
@@ -131,9 +132,9 @@ store.get_messages("alice")  # 返回副本，不含系统提示
 store.clear("alice")         # 只清除该会话
 ```
 
-`session_id` 由调用方提供并负责隔离；`history` 由包装器注入，不应同时传入。包装器仅在链成功返回字符串时保存一对用户和助手消息；链抛错或返回其他类型时不会记录该轮。`max_turns` 限制传入模型的历史轮数，不删除存储内容；省略时传入全部历史。内存存储在进程退出后丢失，不支持并发访问。自定义存储可实现 `ChatHistoryStore`；其 `append_turn` 应原子地保存两个消息。请勿在不可信用户之间共享会话 ID，真实服务还需自行控制存储大小、访问权限及隐私。
+`session_id` 由调用方提供并负责隔离；`history` 由包装器注入，不应同时传入。包装器仅在链成功返回字符串时保存一对用户和助手消息；若链返回字典，可指定 `output_key` 从中选择要保存的字符串，完整结果仍会返回。链出错或答案不是字符串时不会记录该轮。`max_turns` 限制传入模型的历史轮数，不删除存储内容；省略时传入全部历史。内存存储在进程退出后丢失，不支持并发访问。自定义存储可实现 `ChatHistoryStore`；其 `append_turn` 应原子地保存两个消息。请勿在不可信用户之间共享会话 ID，真实服务还需自行控制存储大小、访问权限及隐私。
 
-记忆包装器也支持同步文本流：使用 `with closing(conversation.stream({...})) as chunks:` 并完整遍历 `chunks`。只有上游流正常结束且保存成功后，该轮完整文本才写入历史；提前关闭、流中断或出现非文本分块时不保存。保存发生在最后一个文本块之后，调用方必须继续迭代直到结束才能触发保存；存储失败也可能发生在部分或全部文本已显示之后。完整回答会暂存在内存中。离线示例见 `examples/streaming_memory.py`。
+记忆包装器也支持同步文本流：使用 `with closing(conversation.stream({...})) as chunks:` 并完整遍历 `chunks`。只有上游流正常结束且保存成功后，该轮完整文本才写入历史；提前关闭、流中断或出现非文本分块时不保存。保存发生在最后一个文本块之后，调用方必须继续迭代直到结束才能触发保存；存储失败也可能发生在部分或全部文本已显示之后。完整回答会暂存在内存中；配置 `output_key` 的结构化输出目前不支持流式记忆。离线示例见 `examples/streaming_memory.py`。
 
 要在进程退出后保留对话，可将存储替换为 SQLite（路径的父目录须已存在）：
 
@@ -246,6 +247,22 @@ for document in result["documents"]:
 ```
 
 返回的 `documents` 与提示中的 `[1]`、`[2]` 按顺序对应，但模型不一定会正确引用来源，需要应用自行验证。没有检索结果时返回固定提示且不会调用模型；向量检索应按实际情况设置 `min_score`，否则低相关性文档也可能被返回。默认提示要求模型把参考资料当作数据，这不能保证抵御提示注入。支持通过 `prompt=` 自定义提示、通过 `ainvoke` 组合异步组件；离线完整示例见 `examples/retrieval_qa.py`。
+
+需要处理多轮追问时，可以让改写组件利用历史生成独立的检索问题，并通过记忆包装器保存回答：
+
+```python
+from smartlangchain import ConversationalRetrievalQA, InMemoryChatHistory, RunnableLambda, RunnableWithMessageHistory
+
+# 这里仅为演示，实际应用可替换成提示模板与模型组成的改写链。
+rewriter = RunnableLambda(lambda inputs: "检索器 " + inputs["question"])
+chat_qa = ConversationalRetrievalQA(qa, question_rewriter=rewriter)
+conversation = RunnableWithMessageHistory(chat_qa, InMemoryChatHistory(), output_key="answer")
+first = conversation.invoke({"session_id": "alice", "question": "检索器是什么？"})
+second = conversation.invoke({"session_id": "alice", "question": "它有什么作用？"})
+print(second["retrieval_query"], second["answer"], second["documents"])
+```
+
+改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。示例见 `examples/conversational_rag.py`。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 
