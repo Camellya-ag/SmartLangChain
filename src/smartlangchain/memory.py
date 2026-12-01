@@ -9,6 +9,7 @@ import sqlite3
 from typing import Any
 
 from .core import Runnable, as_runnable
+from .documents import Document
 from .messages import Message
 
 
@@ -192,6 +193,53 @@ class RunnableWithMessageHistory(Runnable):
             if close:
                 close()
         self.store.append_turn(session_id, *self._turn(question, "".join(parts)))
+
+    def stream_events(self, value: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+        """Forward retrieval events; only emit end after the complete answer is stored."""
+        if self.output_key != "answer":
+            raise ValueError("stream_events requires output_key='answer'")
+        stream_events = getattr(self.runnable, "stream_events", None)
+        if not callable(stream_events):
+            raise TypeError("wrapped runnable does not support stream_events")
+        session_id, question, chain_input = self._validate_input(value)
+        self._inject_history(chain_input, self.store.get_messages(session_id))
+        events = iter(stream_events(chain_input))
+        parts: list[str] = []
+        saw_query = saw_sources = saw_end = False
+        try:
+            for event in events:
+                if not isinstance(event, dict) or "type" not in event or saw_end:
+                    raise ValueError("Invalid retrieval event sequence")
+                kind = event["type"]
+                if kind == "query":
+                    if saw_query or saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
+                        raise ValueError("Invalid retrieval query event")
+                    saw_query = True
+                elif kind == "sources":
+                    if (saw_sources or set(event) != {"type", "documents"} or not isinstance(event["documents"], list)
+                            or not all(isinstance(doc, Document) for doc in event["documents"])):
+                        raise ValueError("Invalid retrieval sources event")
+                    saw_sources = True
+                elif kind == "delta":
+                    if not saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
+                        raise ValueError("Invalid retrieval delta event")
+                    parts.append(event["text"])
+                elif kind == "end":
+                    if not saw_sources or set(event) != {"type"}:
+                        raise ValueError("Invalid retrieval end event")
+                    saw_end = True
+                    continue
+                else:
+                    raise ValueError("Unknown retrieval event type")
+                yield event
+        finally:
+            close = getattr(events, "close", None)
+            if close:
+                close()
+        if not saw_end:
+            raise ValueError("Retrieval stream ended without an end event")
+        self.store.append_turn(session_id, *self._turn(question, "".join(parts)))
+        yield {"type": "end"}
 
     async def ainvoke(self, value: Mapping[str, Any]) -> Any:
         session_id, question, chain_input = self._validate_input(value)

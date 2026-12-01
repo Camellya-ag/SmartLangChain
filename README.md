@@ -51,6 +51,7 @@ python examples/routing.py
 python examples/structured_output.py
 python examples/retry.py
 python examples/streaming_rag.py
+python examples/conversational_streaming_rag.py
 python -m unittest discover -s tests -v
 ```
 
@@ -306,7 +307,7 @@ for document in result["documents"]:
 
 返回的 `documents` 与提示中的 `[1]`、`[2]` 按顺序对应，但模型不一定会正确引用来源，需要应用自行验证。没有检索结果时返回固定提示且不会调用模型；向量检索应按实际情况设置 `min_score`，否则低相关性文档也可能被返回。默认提示要求模型把参考资料当作数据，这不能保证抵御提示注入。支持通过 `prompt=` 自定义提示、通过 `ainvoke` 组合异步组件；离线完整示例见 `examples/retrieval_qa.py`。
 
-使用 `qa.stream_events(question)` 可同步接收 `sources`（文档列表）、若干 `delta`（文本分块）以及最后的 `end` 事件；没有检索结果时同样返回空来源和固定提示。调用方应完整消费或显式关闭迭代器，只有收到 `end` 才表示流程正常完成，出错时之前显示的文本可能不完整。来源文档可能包含本地路径等敏感元数据，应按需脱敏。此接口目前不与多轮记忆或异步流直接组合；原有 `qa.stream` 保持单次返回完整结果的行为。离线示例见 `examples/streaming_rag.py`。
+使用 `qa.stream_events(question)` 可同步接收 `sources`（文档列表）、若干 `delta`（文本分块）以及最后的 `end` 事件；没有检索结果时同样返回空来源和固定提示。调用方应完整消费或显式关闭迭代器，只有收到 `end` 才表示流程正常完成，出错时之前显示的文本可能不完整。来源文档可能包含本地路径等敏感元数据，应按需脱敏。该接口目前不支持异步流；原有 `qa.stream` 保持单次返回完整结果的行为。离线示例见 `examples/streaming_rag.py`。
 
 需要处理多轮追问时，可以让改写组件利用历史生成独立的检索问题，并通过记忆包装器保存回答：
 
@@ -323,6 +324,8 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 ```
 
 改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。示例见 `examples/conversational_rag.py`。
+
+多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py`。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 

@@ -118,6 +118,14 @@ class ConversationalRetrievalQA(Runnable):
             query = RetrievalQA._question(self.question_rewriter.invoke({"question": question, "history": history}))
         return {**self.qa.invoke(query), "retrieval_query": query}
 
+    def stream_events(self, value: Mapping[str, Any]) -> Iterator[dict[str, Any]]:
+        question, history = self._input(value)
+        query = question
+        if history and self.question_rewriter is not None:
+            query = RetrievalQA._question(self.question_rewriter.invoke({"question": question, "history": history}))
+        yield {"type": "query", "text": query}
+        yield from self.qa.stream_events(query)
+
     async def ainvoke(self, value: Mapping[str, Any]) -> dict[str, Any]:
         question, history = self._input(value)
         query = question

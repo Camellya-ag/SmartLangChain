@@ -32,3 +32,4 @@ jobs:
       - run: python examples/structured_output.py
       - run: python examples/retry.py
       - run: python examples/streaming_rag.py
+      - run: python examples/conversational_streaming_rag.py
