@@ -289,6 +289,17 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 
+向量检索可按元数据进行过滤；知识库文件更新时，也可删除旧来源后重新添加：
+
+```python
+filtered = store.as_retriever(k=4, where={"source": "/data/guide.md"})
+documents = filtered.invoke("检索问题")
+removed = store.delete_sources(["/data/guide.md"])  # 返回删除的分块数
+# 重新加载、切分并调用 store.add_documents(new_chunks) 添加更新后的内容。
+```
+
+`where` 支持顶层字符串键与 JSON 标量的精确类型和值匹配，多个条件同时满足；缺失字段不匹配，`True` 不等于整数 `1`。过滤在计算排名前执行。它是检索功能，不是权限隔离或访问控制；应用仍需自行校验访问权限。`delete_sources` 删除匹配 `metadata["source"]` 的所有分块，修改仅在内存中生效，需重新调用 `save_local` 才会更新快照；删除后添加新内容并非事务操作。存储不支持并发读写。
+
 可使用加权倒数排名融合（RRF）组合不同检索器，无需让它们提供相同尺度的分数：
 
 ```python

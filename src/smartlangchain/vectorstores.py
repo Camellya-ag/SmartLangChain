@@ -1,5 +1,5 @@
 """A small, explicit in-memory vector index with cosine similarity."""
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from copy import deepcopy
 import json
 import math
@@ -66,6 +66,31 @@ def _validate_search_options(k: int, min_score: float | None) -> None:
         raise ValueError("min_score must be between -1 and 1")
 
 
+def _validate_where(where: Mapping[str, object] | None) -> dict[str, object]:
+    if where is None:
+        return {}
+    if not isinstance(where, Mapping):
+        raise TypeError("where must be a mapping")
+    result = dict(where)
+    for key, value in result.items():
+        if not isinstance(key, str) or not key:
+            raise ValueError("filter keys must be nonempty strings")
+        if value is not None and type(value) not in (str, int, float, bool):
+            raise TypeError("filter values must be JSON scalars")
+        if type(value) is float and not math.isfinite(value):
+            raise ValueError("filter floats must be finite")
+    return result
+
+
+def _matches_metadata(document: Document, where: Mapping[str, object]) -> bool:
+    if not where:
+        return True
+    if not isinstance(document.metadata, dict):
+        return False
+    return all(key in document.metadata and type(document.metadata[key]) is type(value)
+               and document.metadata[key] == value for key, value in where.items())
+
+
 def _normalized(vector: Sequence[float], dimensions: int | None = None) -> tuple[float, ...]:
     if not isinstance(vector, (list, tuple)) or not vector:
         raise ValueError("Embedding must be a nonempty list or tuple")
@@ -122,24 +147,44 @@ class InMemoryVectorStore:
         self._entries.extend(pending)
         self._dimensions = dimensions
 
-    def similarity_search_with_score(self, query: str, *, k: int = 4,
-                                     min_score: float | None = None) -> list[tuple[Document, float]]:
+    def similarity_search_with_score(self, query: str, *, k: int = 4, min_score: float | None = None,
+                                     where: Mapping[str, object] | None = None) -> list[tuple[Document, float]]:
         if not isinstance(query, str):
             raise TypeError("query must be a string")
         _validate_search_options(k, min_score)
-        if not self._entries:
+        filters = _validate_where(where)
+        candidates = [(index, document, vector) for index, (document, vector) in enumerate(self._entries)
+                      if _matches_metadata(document, filters)]
+        if not candidates:
             return []
         query_vector = _normalized(self.embeddings.embed_query(query), self._dimensions)
         ranked = []
-        for index, (document, vector) in enumerate(self._entries):
+        for index, document, vector in candidates:
             score = max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(query_vector, vector))))
             if min_score is None or score >= min_score:
                 ranked.append((score, index, document))
         ranked.sort(key=lambda entry: (-entry[0], entry[1]))
         return [(deepcopy(document), score) for score, _, document in ranked[:k]]
 
-    def as_retriever(self, *, k: int = 4, min_score: float | None = None) -> "VectorStoreRetriever":
-        return VectorStoreRetriever(self, k=k, min_score=min_score)
+    def as_retriever(self, *, k: int = 4, min_score: float | None = None,
+                     where: Mapping[str, object] | None = None) -> "VectorStoreRetriever":
+        return VectorStoreRetriever(self, k=k, min_score=min_score, where=where)
+
+    def delete_sources(self, sources: list[str]) -> int:
+        """Remove all indexed chunks whose source matches; return the number removed."""
+        if not isinstance(sources, list) or not all(isinstance(source, str) and source.strip() for source in sources):
+            raise ValueError("sources must be a list of nonempty strings")
+        wanted = set(sources)
+        kept = []
+        for document, vector in self._entries:
+            source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
+            if not isinstance(source, str) or source not in wanted:
+                kept.append((document, vector))
+        removed = len(self._entries) - len(kept)
+        self._entries = kept
+        if not kept:
+            self._dimensions = None
+        return removed
 
     def save_local(self, path: str | os.PathLike[str], *, embedding_id: str) -> None:
         """Atomically replace a JSON snapshot; embedding_id is supplied by the caller."""
@@ -196,11 +241,14 @@ class InMemoryVectorStore:
 
 
 class VectorStoreRetriever(Runnable):
-    def __init__(self, store: InMemoryVectorStore, *, k: int = 4, min_score: float | None = None):
+    def __init__(self, store: InMemoryVectorStore, *, k: int = 4, min_score: float | None = None,
+                 where: Mapping[str, object] | None = None):
         if not isinstance(store, InMemoryVectorStore):
             raise TypeError("store must be an InMemoryVectorStore")
         _validate_search_options(k, min_score)
         self.store, self.k, self.min_score = store, k, min_score
+        self._where = _validate_where(where)
 
     def invoke(self, value: str) -> list[Document]:
-        return [doc for doc, _ in self.store.similarity_search_with_score(value, k=self.k, min_score=self.min_score)]
+        return [doc for doc, _ in self.store.similarity_search_with_score(
+            value, k=self.k, min_score=self.min_score, where=self._where)]
