@@ -48,9 +48,11 @@ class HTTPEmbeddingsTest(unittest.TestCase):
             with self.subTest(data=data), patch("urllib.request.urlopen", return_value=response(data)):
                 with self.assertRaisesRegex(ValueError, "Invalid embedding API response"):
                     self.model.embed_documents(["a", "b"])
-        error = urllib.error.HTTPError("https://example.test", 429, "Too Many Requests", {}, None)
+        error_body = io.BytesIO(b"error")
+        error = urllib.error.HTTPError("https://example.test", 429, "Too Many Requests", {}, error_body)
         with patch("urllib.request.urlopen", side_effect=error), self.assertRaisesRegex(RuntimeError, "HTTP 429"):
             self.model.embed_query("a")
+        self.assertTrue(error_body.closed)
         with patch("urllib.request.urlopen", side_effect=TimeoutError()), self.assertRaises(RuntimeError):
             self.model.embed_query("a")
         with patch("urllib.request.urlopen", return_value=io.BytesIO(b"not json")):

@@ -1,6 +1,6 @@
 """Small composable building blocks for LLM applications."""
 
-from .core import Chain, Runnable, RunnableLambda, RunnableParallel
+from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
@@ -19,4 +19,4 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
-           "DocumentLoader", "TextLoader", "DirectoryLoader"]
+           "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda"]

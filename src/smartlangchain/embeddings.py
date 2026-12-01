@@ -75,6 +75,7 @@ class OpenAICompatibleEmbeddings(Embeddings):
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
                     result = json.load(response)
             except urllib.error.HTTPError as exc:
+                exc.close()
                 raise RuntimeError(f"Embedding API returned HTTP {exc.code}") from exc
             except (urllib.error.URLError, TimeoutError) as exc:
                 raise RuntimeError("Could not reach embedding API") from exc

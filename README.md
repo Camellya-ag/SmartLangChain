@@ -4,7 +4,7 @@
 
 ## 已实现的组件
 
-- **Runnable / Chain**：统一 `invoke`、顺序组合 `|`、批量调用和命名分支。
+- **Runnable / Chain**：统一同步及异步调用、顺序组合 `|`、批量调用和命名分支。
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
@@ -14,7 +14,7 @@
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
 
-这是教学性质的最小实现：命名分支顺序执行；内置哈希向量只反映词项而非语义；目前没有流式、异步、模型自动工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
+这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；目前没有流式、模型自动工具调用或 Agent。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
 ## 安装与快速开始
 
@@ -29,6 +29,7 @@ python examples/conversation.py
 python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
+python examples/async_chain.py
 python -m unittest discover -s tests -v
 ```
 
@@ -40,6 +41,25 @@ from smartlangchain import FakeChatModel, PromptTemplate, StringOutputParser
 chain = PromptTemplate("用一句话解释{topic}") | FakeChatModel("链把多个步骤组合起来。") | StringOutputParser()
 print(chain.invoke({"topic": "链"}))
 ```
+
+异步链可以混合同步组件与原生 async 函数：
+
+```python
+import asyncio
+from smartlangchain import AsyncRunnableLambda, PromptTemplate
+
+async def model(prompt):
+    return "收到：" + prompt
+
+async def main():
+    chain = PromptTemplate("介绍{topic}") | AsyncRunnableLambda(model)
+    print(await chain.ainvoke({"topic": "链"}))
+    print(await chain.abatch([{"topic": "链"}, {"topic": "检索"}], max_concurrency=2))
+
+asyncio.run(main())
+```
+
+默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory` 当前通过同步包装器在线程中运行，不能包装仅支持异步的步骤。异步函数需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
@@ -169,4 +189,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索异步与流式执行、向量索引持久化、模型工具调用和 Agent；这些是规划，当前版本尚未实现。
+项目将逐步探索流式执行、向量索引持久化、模型工具调用和 Agent；这些是规划，当前版本尚未实现。
