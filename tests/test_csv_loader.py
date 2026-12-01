@@ -3,7 +3,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from smartlangchain import BM25Retriever, CSVLoader, HashEmbeddings, InMemoryVectorStore, TextSplitter
+from smartlangchain import (BM25Retriever, CSVLoader, EnsembleRetriever, HashEmbeddings,
+                            InMemoryVectorStore, TextSplitter)
 
 
 class CSVLoaderTest(unittest.TestCase):
@@ -34,6 +35,18 @@ class CSVLoaderTest(unittest.TestCase):
         self.assertEqual([row.text for row in rows], ["name: 甲\nnote: 一", "name: 乙\nnote: "])
         self.path.write_text("name,note\n", encoding="utf-8")
         self.assertEqual(CSVLoader(self.path).load(), [])
+
+    def test_identical_rows_remain_distinct_in_hybrid_retrieval(self):
+        self.path.write_text("title,category\n检索,guide\n检索,reference\n", encoding="utf-8")
+        rows = CSVLoader(self.path, content_columns=("title",), metadata_columns=("category",)).load()
+        chunks = TextSplitter(100, 0).split_documents(rows)
+        lexical = BM25Retriever(chunks, k=2)
+        store = InMemoryVectorStore(HashEmbeddings())
+        store.add_documents(chunks)
+        hybrid = EnsembleRetriever([lexical, store.as_retriever(k=2)], k=4)
+        results = hybrid.invoke("检索")
+        self.assertEqual([document.metadata["row"] for document in results], [1, 2])
+        self.assertEqual([document.metadata["category"] for document in results], ["guide", "reference"])
 
     def test_invalid_headers_records_and_options(self):
         for content in ("", "name,name\na,b\n", "name,\na,b\n", "a,b\n1\n", "a,b\n1,2,3\n"):

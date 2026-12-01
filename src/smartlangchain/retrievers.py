@@ -173,12 +173,13 @@ class BM25Retriever(InMemoryRetriever):
 
 
 def _default_document_key(document: Document) -> Hashable:
-    """Group identical text from the same source and character offset."""
+    """Group identical text from the same source, record and character offset."""
     if not isinstance(document.metadata, dict):
         raise TypeError("Document metadata must be a dict")
-    source, start = document.metadata.get("source"), document.metadata.get("start")
+    source, row, start = (document.metadata.get("source"), document.metadata.get("row"),
+                          document.metadata.get("start"))
     return (document.text, source if isinstance(source, str) else None,
-            start if type(start) is int else None)
+            row if type(row) is int else None, start if type(start) is int else None)
 
 
 class EnsembleRetriever(Runnable):

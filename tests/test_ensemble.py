@@ -31,6 +31,16 @@ class EnsembleTest(unittest.TestCase):
         tied = EnsembleRetriever([RunnableLambda(lambda _: [self.b]), RunnableLambda(lambda _: [self.a])], k=2)
         self.assertEqual([doc.text for doc in tied.invoke("q")], ["B", "A"])
 
+    def test_row_identity_keeps_matching_rows_and_separates_other_rows(self):
+        first = Document("same", {"source": "data.csv", "row": 1, "start": 0})
+        second = Document("same", {"source": "data.csv", "row": 2, "start": 0})
+        retriever = EnsembleRetriever([RunnableLambda(lambda _: [first, second]),
+                                      RunnableLambda(lambda _: [second, first])], k=4)
+        self.assertEqual([document.metadata["row"] for document in retriever.invoke("q")], [1, 2])
+        ignored = EnsembleRetriever([RunnableLambda(lambda _: [Document("x", {"row": True}),
+                                                               Document("x", {"row": "1"})])])
+        self.assertEqual(len(ignored.invoke("q")), 1)
+
     def test_zero_weight_and_empty_results(self):
         def forbidden(_):
             raise AssertionError("zero-weight retriever must not run")

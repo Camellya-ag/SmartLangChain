@@ -386,7 +386,7 @@ hybrid = EnsembleRetriever([lexical, vector], weights=[1, 1], k=4)
 documents = hybrid.invoke("检索文档")
 ```
 
-融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source` 和 `start` 去重，保留首次出现的文档；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
+融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source`、`row` 和 `start` 去重，保留首次出现的文档；`row` 和 `start` 必须是整数才参与标识，缺失或其他类型按无值处理。同一 CSV 中内容相同但行号不同的记录会分别保留；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
 
 `InMemoryRetriever` 和 `BM25Retriever` 在建索引时复制文档，返回结果和 `documents`、`vectors` 属性也都是副本，避免外部修改导致索引与文本不一致。可使用 `add_documents([...])` 添加文档、`replace_source(source, new_chunks)` 替换同一来源的全部分块、`delete_sources([source])` 删除来源；后两者返回替换或删除的分块数，替换前会完整验证新分块。混合检索的关键词和向量索引需要分别更新，两个更新不是一个事务；任一步失败时应用应处理索引不一致。当前内存检索器不支持并发读写。
 
