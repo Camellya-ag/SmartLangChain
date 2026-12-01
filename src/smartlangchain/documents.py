@@ -1,5 +1,6 @@
 """Documents and character-based splitting."""
 from dataclasses import dataclass, field
+from copy import deepcopy
 from typing import Any
 
 
@@ -14,6 +15,12 @@ def _base_offset(document: Document) -> int:
     if type(offset) is not int or offset < 0:
         raise ValueError("Document metadata start must be a nonnegative integer")
     return offset
+
+
+def _chunk(document: Document, start: int, end: int, base_offset: int) -> Document:
+    metadata = deepcopy(document.metadata)
+    metadata["start"] = base_offset + start
+    return Document(document.text[start:end], metadata)
 
 
 class TextSplitter:
@@ -31,7 +38,7 @@ class TextSplitter:
             start = 0
             while start < len(doc.text):
                 end = min(start + self.chunk_size, len(doc.text))
-                chunks.append(Document(doc.text[start:end], {**doc.metadata, "start": base_offset + start}))
+                chunks.append(_chunk(doc, start, end, base_offset))
                 if end == len(doc.text):
                     break
                 start = end - self.chunk_overlap
@@ -63,7 +70,7 @@ class BoundaryTextSplitter(TextSplitter):
                         if position >= 0 and boundary > start + self.chunk_overlap:
                             end = boundary
                             break
-                chunks.append(Document(document.text[start:end], {**document.metadata, "start": base_offset + start}))
+                chunks.append(_chunk(document, start, end, base_offset))
                 if end == len(document.text):
                     break
                 start = end - self.chunk_overlap

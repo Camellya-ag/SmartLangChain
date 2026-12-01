@@ -54,6 +54,17 @@ class BoundarySplitterTest(unittest.TestCase):
                 with self.subTest(splitter=type(splitter).__name__, invalid=invalid), self.assertRaises(ValueError):
                     splitter.split_documents([Document("text", {"start": invalid})])
 
+    def test_nested_metadata_is_independent_per_chunk(self):
+        for splitter in (TextSplitter(4, 1), BoundaryTextSplitter(4, 1)):
+            with self.subTest(splitter=type(splitter).__name__):
+                original = Document("abcdefgh", {"source": "guide", "nested": {"tags": ["original"]}})
+                chunks = splitter.split_documents([original])
+                chunks[0].metadata["nested"]["tags"].append("changed")
+                self.assertEqual(original.metadata["nested"]["tags"], ["original"])
+                self.assertEqual(chunks[1].metadata["nested"]["tags"], ["original"])
+                original.metadata["nested"]["tags"].append("source edit")
+                self.assertEqual(chunks[1].metadata["nested"]["tags"], ["original"])
+
     def test_invalid_configuration(self):
         for size, overlap in [(True, 0), (2.5, 0), (5, 0.5), (5, True), (5, 5), (0, 0)]:
             with self.subTest(size=size, overlap=overlap), self.assertRaises(ValueError):
