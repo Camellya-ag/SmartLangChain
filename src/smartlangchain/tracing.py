@@ -9,6 +9,8 @@ import uuid
 import warnings
 
 from .core import Runnable, as_runnable
+from .agents import ToolCallingModel
+from .tools import ToolRegistry
 
 
 @dataclass(frozen=True)
@@ -95,3 +97,60 @@ class TracedRunnable(Runnable):
 
     def transform(self, chunks: Iterator[Any]) -> Iterator[Any]:
         yield from self._trace_stream("transform", lambda: self.runnable.transform(chunks))
+
+
+class _ToolModelRunnable(Runnable):
+    def __init__(self, model: ToolCallingModel):
+        self.model = model
+
+    def invoke(self, value):
+        messages, tools = value
+        return self.model.complete(messages, tools)
+
+    async def ainvoke(self, value):
+        messages, tools = value
+        return await self.model.acomplete(messages, tools)
+
+
+class TracedToolCallingModel(ToolCallingModel):
+    """Trace each tool-calling model request without including its contents."""
+
+    def __init__(self, model: ToolCallingModel, observer: Callable[[TraceEvent], None], *, name: str = "agent.model"):
+        if not isinstance(model, ToolCallingModel):
+            raise TypeError("model must be a ToolCallingModel")
+        self._traced = TracedRunnable(_ToolModelRunnable(model), observer, name=name)
+
+    def complete(self, messages, tools):
+        return self._traced.invoke((messages, tools))
+
+    async def acomplete(self, messages, tools):
+        return await self._traced.ainvoke((messages, tools))
+
+
+class TracedToolRegistry(ToolRegistry):
+    """Trace dispatched tools while retaining the wrapped registry's behavior."""
+
+    def __init__(self, registry: ToolRegistry, observer: Callable[[TraceEvent], None], *, name: str = "agent.tool"):
+        if not isinstance(registry, ToolRegistry):
+            raise TypeError("registry must be a ToolRegistry")
+        # Validate the observer and name with the same rules as TracedRunnable.
+        TracedRunnable(registry, observer, name=name)
+        self.registry, self.observer, self.name = registry, observer, name
+
+    def schemas(self):
+        return self.registry.schemas()
+
+    def prepare(self, value):
+        return self.registry.prepare(value)
+
+    def ensure_synchronous(self, calls):
+        return self.registry.ensure_synchronous(calls)
+
+    def invoke(self, value):
+        prepared = self.prepare(value)
+        return TracedRunnable(self.registry, self.observer, name=f"{self.name}.{prepared['name']}").invoke(prepared)
+
+    async def ainvoke(self, value):
+        prepared = self.prepare(value)
+        return await TracedRunnable(self.registry, self.observer,
+                                    name=f"{self.name}.{prepared['name']}").ainvoke(prepared)

@@ -22,7 +22,7 @@ from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever, MultiQueryRetriever, RerankingRetriever
 from .retry import RunnableWithRetry
 from .tools import AsyncTool, Tool, ToolRegistry
-from .tracing import TraceEvent, TracedRunnable
+from .tracing import TraceEvent, TracedRunnable, TracedToolCallingModel, TracedToolRegistry
 from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorStoreRetriever
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
@@ -33,7 +33,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "JSONLinesLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
-           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA", "MapReduceDocuments",
+           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "TracedToolCallingModel", "TracedToolRegistry", "RetrievalQA", "ConversationalRetrievalQA", "MapReduceDocuments",
            "EnsembleRetriever", "BM25Retriever", "MultiQueryRetriever", "RerankingRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry", "RunnableWithFallbacks",

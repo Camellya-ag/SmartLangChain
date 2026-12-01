@@ -47,6 +47,7 @@ python examples/tool_agent.py
 python examples/streaming.py
 python examples/streaming_memory.py
 python examples/tracing.py
+python examples/tracing_agent.py
 python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
@@ -169,6 +170,8 @@ print((prompt | model).invoke({"topic": "链"}))
 ```
 
 事件包含运行 ID、名称、操作、阶段与耗时；失败时只记录异常类型，不记录输入、输出或异常消息。每个显式包装的组件独立产生事件，不自动建立父子关系。回调必须是同步函数，应避免阻塞并自行处理并发；回调抛出普通异常会发出不含异常消息的警告，不中断原操作。流被提前关闭会标记为取消；异步调用取消后，已在线程中运行的同步操作可能仍会继续。
+
+对于工具 Agent，可用 `TracedToolCallingModel(model, observe)` 包装模型、用 `TracedToolRegistry(registry, observe)` 包装注册表，再将它们传给 `ToolAgent`。每次模型请求和已分发工具调用会分别生成开始、结束、错误或取消事件；工具事件名称包含注册的工具名，但事件不包含提示词、参数、结果或异常消息。参数验证和执行策略发生在工具分发之前，不产生工具执行事件。回调与上述追踪使用相同规则，事件之间不自动建立父子关系；离线示例见 `examples/tracing_agent.py`。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
