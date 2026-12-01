@@ -40,18 +40,26 @@ class PromptTemplate(_PartialPrompt):
 
 
 class FewShotPromptTemplate(_PartialPrompt):
-    """Format fixed examples between an optional prefix and suffix."""
+    """Format fixed or selected examples between an optional prefix and suffix."""
 
-    def __init__(self, example_prompt: Runnable | Callable, examples: list[Mapping[str, Any]], *,
+    def __init__(self, example_prompt: Runnable | Callable, examples: list[Mapping[str, Any]] | None = None, *,
+                 example_selector: Runnable | Callable | None = None,
                  prefix: str = "", suffix: str = "", separator: str = "\n\n"):
         super().__init__()
-        if not isinstance(examples, list) or not all(isinstance(example, Mapping) for example in examples):
-            raise TypeError("examples must be a list of mappings")
+        if (examples is None) == (example_selector is None):
+            raise ValueError("provide exactly one of examples or example_selector")
         if not all(isinstance(value, str) for value in (prefix, suffix, separator)):
             raise TypeError("prefix, suffix and separator must be strings")
         self.example_prompt = as_runnable(example_prompt)
-        self._examples = tuple(deepcopy(dict(example)) for example in examples)
+        self._examples = tuple(self._snapshot_examples(examples)) if examples is not None else None
+        self.example_selector = as_runnable(example_selector) if example_selector is not None else None
         self.prefix, self.suffix, self.separator = prefix, suffix, separator
+
+    @staticmethod
+    def _snapshot_examples(examples: Any) -> list[dict[str, Any]]:
+        if not isinstance(examples, list) or not all(isinstance(example, Mapping) for example in examples):
+            raise TypeError("examples must be a list of mappings")
+        return [deepcopy(dict(example)) for example in examples]
 
     @staticmethod
     def _text(value: Any) -> str:
@@ -73,15 +81,19 @@ class FewShotPromptTemplate(_PartialPrompt):
     def invoke(self, value: Mapping[str, Any]) -> str:
         value = self._merge_values(value)
         prefix, suffix = self._segments(value)
-        rendered = [self._text(self.example_prompt.invoke(deepcopy(example))) for example in self._examples]
+        examples = (self._snapshot_examples(list(self._examples)) if self._examples is not None
+                    else self._snapshot_examples(self.example_selector.invoke(deepcopy(dict(value)))))
+        rendered = [self._text(self.example_prompt.invoke(example)) for example in examples]
         return self._assemble(prefix, suffix, rendered)
 
     async def ainvoke(self, value: Mapping[str, Any]) -> str:
         value = self._merge_values(value)
         prefix, suffix = self._segments(value)
+        examples = (self._snapshot_examples(list(self._examples)) if self._examples is not None
+                    else self._snapshot_examples(await self.example_selector.ainvoke(deepcopy(dict(value)))))
         rendered = []
-        for example in self._examples:
-            rendered.append(self._text(await self.example_prompt.ainvoke(deepcopy(example))))
+        for example in examples:
+            rendered.append(self._text(await self.example_prompt.ainvoke(example)))
         return self._assemble(prefix, suffix, rendered)
 
 

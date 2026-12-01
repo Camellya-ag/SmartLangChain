@@ -40,6 +40,7 @@ python examples/basic_rag.py
 python examples/conversation.py
 python examples/fake_sequence.py
 python examples/few_shot.py
+python examples/few_shot_selected.py
 python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
@@ -152,7 +153,7 @@ prompt = FewShotPromptTemplate(
 print(prompt.invoke({"question": "什么是检索器？"}))
 ```
 
-示例模板只接收每条示例的字段；前缀和后缀使用调用时的输入字段。示例在创建时复制，每次格式化前再次复制，避免修改外部数据；`.partial()` 同样可预绑定前缀或后缀变量。异步调用按顺序渲染示例；当前使用固定示例，不自动选择示例或控制提示长度。离线示例见 `examples/few_shot.py`。
+示例模板只接收每条示例的字段；前缀和后缀使用调用时的输入字段。示例在创建时复制，每次格式化前再次复制，避免修改外部数据；`.partial()` 同样可预绑定前缀或后缀变量。也可以不传 `examples`，改用 `example_selector=` 指定接收当前输入字典并返回示例字典列表的函数或 Runnable；固定示例与选择器只能二选一。选择器收到输入副本，选出的示例也会复制，输入和示例需支持深拷贝。异步调用支持异步选择器，并按顺序渲染示例；示例数量和提示长度由调用方控制。离线示例见 `examples/few_shot.py` 和 `examples/few_shot_selected.py`。
 
 异步链可以混合同步组件与原生 async 函数：
 
