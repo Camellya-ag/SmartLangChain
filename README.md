@@ -99,12 +99,15 @@ HTTP 模型和嵌入适配器提供可区分的异常：`APIConnectionError` 表
 from smartlangchain import FakeChatModel, PromptTemplate, StructuredOutputParser
 
 parser = StructuredOutputParser({"name": str, "count": int, "ready": bool}, optional=("count",))
-chain = PromptTemplate("提取：{text}\n{instructions}") | FakeChatModel('{"name":"检索","ready":true}') | parser
-result = chain.invoke({"text": "检索已就绪", "instructions": parser.format_instructions()})
+prompt = PromptTemplate("提取：{text}\n{instructions}").partial(instructions=parser.format_instructions())
+chain = prompt | FakeChatModel('{"name":"检索","ready":true}') | parser
+result = chain.invoke({"text": "检索已就绪"})
 print(result["name"])
 ```
 
 解析器要求完整 JSON 对象，只支持 `str`、`int`、`float` 和 `bool` 顶层字段；拒绝重复键、额外字段、类型不符和非有限数字，失败时抛出 `OutputParserError`。可选字段允许缺省，但不允许用 `null` 代替。数值字段 `float` 同时接受 JSON 整数和浮点数，不会自动把字符串转换为数字。流式链会先缓冲完整文本再解析；生成提示不保证模型一定遵循格式，也不验证内容真实性或业务约束。普通 `JsonOutputParser` 仍保留原有行为。
+
+文本和聊天模板均支持 `.partial(name=value)` 预绑定变量，返回新模板，可多次绑定不同变量；调用时仍需提供其余变量，不能覆盖已绑定值。绑定值按引用保存，包含列表等可变对象时由调用方负责避免意外修改；`MessagesPlaceholder` 也可以预绑定消息列表。
 
 异步链可以混合同步组件与原生 async 函数：
 
