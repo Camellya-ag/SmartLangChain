@@ -3,6 +3,7 @@ import json
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
+from ._http import json_post_request
 from .core import Runnable
 from .messages import Message, normalize_messages
 
@@ -32,8 +33,7 @@ class OpenAICompatibleChatModel(Runnable):
         data = json.dumps({"model": self.model, "messages": [
             {"role": message.role, "content": message.content} for message in messages
         ]}).encode("utf-8")
-        request = urllib.request.Request(self.url, data=data, headers={
-            "Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
+        request = json_post_request(self.url, data, self.api_key)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 result = json.load(response)
@@ -56,9 +56,7 @@ class OpenAICompatibleChatModel(Runnable):
         data = json.dumps({"model": self.model, "stream": True, "messages": [
             {"role": message.role, "content": message.content} for message in messages
         ]}).encode("utf-8")
-        request = urllib.request.Request(self.url, data=data, headers={
-            "Authorization": "Bearer " + self.api_key, "Content-Type": "application/json",
-            "Accept": "text/event-stream"}, method="POST")
+        request = json_post_request(self.url, data, self.api_key, stream=True)
         finished = False
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:

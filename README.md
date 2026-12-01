@@ -309,7 +309,7 @@ export SMARTLANGCHAIN_MODEL="your-model"
 python examples/basic_rag.py
 ```
 
-PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量。`base_url` 应指向服务的 API 前缀，适配器会追加 `/chat/completions`；文档和问题会发送至该服务。使用可信 HTTPS 端点，除本地服务外避免明文 HTTP。不要提交密钥或 `.env` 文件。模型连接需自行提供可用服务；本项目不保证不同供应商的完整兼容性。
+PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量。`base_url` 应指向服务的 API 前缀，适配器会追加 `/chat/completions`；文档和问题会发送至该服务。使用可信 HTTPS 端点，除本地服务外避免明文 HTTP。模型、工具模型和嵌入适配器把凭据设置为不随 Python 默认重定向处理转发的请求头；如服务重定向，应改用最终 API 地址，自定义 HTTP 处理器的行为需自行确认。不要提交密钥或 `.env` 文件。模型连接需自行提供可用服务；本项目不保证不同供应商的完整兼容性。
 
 ## 开发和贡献
 

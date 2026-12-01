@@ -9,6 +9,7 @@ import urllib.request
 from typing import Any
 from types import MappingProxyType
 
+from ._http import json_post_request
 from .core import Runnable
 from .messages import Message
 from .tools import ToolRegistry
@@ -72,8 +73,7 @@ class OpenAICompatibleToolModel(ToolCallingModel):
         payload = {"model": self.model, "messages": messages}
         if tools:
             payload["tools"] = tools
-        request = urllib.request.Request(self.url, data=json.dumps(payload).encode("utf-8"), headers={
-            "Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
+        request = json_post_request(self.url, json.dumps(payload).encode("utf-8"), self.api_key)
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 data = json.load(response)

@@ -6,6 +6,7 @@ import math
 import re
 import urllib.error
 import urllib.request
+from ._http import json_post_request
 
 
 class Embeddings(ABC):
@@ -69,8 +70,7 @@ class OpenAICompatibleEmbeddings(Embeddings):
         for start in range(0, len(texts), self.batch_size):
             batch = texts[start:start + self.batch_size]
             data = json.dumps({"model": self.model, "input": batch, "encoding_format": "float"}).encode("utf-8")
-            request = urllib.request.Request(self.url, data=data, headers={
-                "Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
+            request = json_post_request(self.url, data, self.api_key)
             try:
                 with urllib.request.urlopen(request, timeout=self.timeout) as response:
                     result = json.load(response)
