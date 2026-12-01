@@ -20,13 +20,20 @@ class RetrievalQA(Runnable):
     """Retrieve documents, construct a grounded prompt, and return answer plus sources."""
 
     def __init__(self, retriever: Runnable, model: Runnable, *, prompt: Runnable | None = None,
-                 no_documents_answer: str = "没有找到相关资料，无法回答。"):
+                 no_documents_answer: str = "没有找到相关资料，无法回答。",
+                 max_context_chars: int | None = None):
         self.retriever = as_runnable(retriever)
         self.model = as_runnable(model)
         self.prompt = as_runnable(prompt) if prompt is not None else PromptTemplate(_DEFAULT_TEMPLATE)
         if not isinstance(no_documents_answer, str):
             raise TypeError("no_documents_answer must be a string")
         self.no_documents_answer = no_documents_answer
+        if max_context_chars is not None:
+            if isinstance(max_context_chars, bool) or not isinstance(max_context_chars, int):
+                raise TypeError("max_context_chars must be an integer or None")
+            if max_context_chars < 1:
+                raise ValueError("max_context_chars must be positive")
+        self.max_context_chars = max_context_chars
 
     @staticmethod
     def _question(value: Any) -> str:
@@ -53,9 +60,29 @@ class RetrievalQA(Runnable):
         context = "\n\n".join(f"[{index}] {doc.text}" for index, doc in enumerate(documents, start=1))
         return {"question": question, "context": context}
 
+    def _limit_documents(self, documents: list[Document]) -> list[Document]:
+        if self.max_context_chars is None:
+            return documents
+        selected: list[Document] = []
+        used = 0
+        for doc in documents:
+            if not doc.text.strip():
+                continue
+            prefix = ("\n\n" if selected else "") + f"[{len(selected) + 1}] "
+            remaining = self.max_context_chars - used - len(prefix)
+            if remaining <= 0:
+                break
+            excerpt = deepcopy(doc)
+            excerpt.text = doc.text[:remaining]
+            selected.append(excerpt)
+            used += len(prefix) + len(excerpt.text)
+            if len(excerpt.text) < len(doc.text):
+                break
+        return selected
+
     def invoke(self, value: str) -> dict[str, Any]:
         question = self._question(value)
-        documents = self._documents(self.retriever.invoke(question))
+        documents = self._limit_documents(self._documents(self.retriever.invoke(question)))
         if not documents:
             return {"answer": self.no_documents_answer, "documents": []}
         prompt = self.prompt.invoke(self._prompt_input(question, documents))
@@ -64,7 +91,7 @@ class RetrievalQA(Runnable):
     def stream_events(self, value: str) -> Iterator[dict[str, Any]]:
         """Yield sources, answer text deltas, and an end event only on success."""
         question = self._question(value)
-        documents = self._documents(self.retriever.invoke(question))
+        documents = self._limit_documents(self._documents(self.retriever.invoke(question)))
         prompt_input = self._prompt_input(question, documents) if documents else None
         yield {"type": "sources", "documents": deepcopy(documents)}
         if not documents:
@@ -83,7 +110,7 @@ class RetrievalQA(Runnable):
 
     async def ainvoke(self, value: str) -> dict[str, Any]:
         question = self._question(value)
-        documents = self._documents(await self.retriever.ainvoke(question))
+        documents = self._limit_documents(self._documents(await self.retriever.ainvoke(question)))
         if not documents:
             return {"answer": self.no_documents_answer, "documents": []}
         prompt = await self.prompt.ainvoke(self._prompt_input(question, documents))

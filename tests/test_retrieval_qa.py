@@ -35,8 +35,54 @@ class RetrievalQATest(unittest.TestCase):
         with self.assertRaises(TypeError):
             RetrievalQA(retriever, RunnableLambda(lambda _: None)).invoke("q")
 
+    def test_context_budget_and_sources_across_sync_and_stream(self):
+        docs = [Document("甲乙", {"source": "a", "nested": [1]}), Document("丙丁戊", {"source": "b"})]
+        chain = RetrievalQA(RunnableLambda(lambda _: docs), FakeChatModel(lambda prompt: prompt),
+                            prompt=PromptTemplate("{context}"), max_context_chars=14)
+        result = chain.invoke("q")
+        self.assertEqual(result["answer"], "[1] 甲乙\n\n[2] 丙丁")
+        self.assertEqual([doc.text for doc in result["documents"]], ["甲乙", "丙丁"])
+        self.assertEqual(docs[1].text, "丙丁戊")
+        result["documents"][0].metadata["nested"].append(2)
+        self.assertEqual(docs[0].metadata["nested"], [1])
+        events = list(chain.stream_events("q"))
+        self.assertEqual([doc.text for doc in events[0]["documents"]], ["甲乙", "丙丁"])
+        self.assertEqual("".join(e["text"] for e in events if e["type"] == "delta"), result["answer"])
+        self.assertEqual(events[-1]["type"], "end")
+
+    def test_context_budget_counts_labels_and_handles_empty(self):
+        docs = [Document("x") for _ in range(10)]
+        retriever = RunnableLambda(lambda _: docs)
+        chain = RetrievalQA(retriever, FakeChatModel(lambda prompt: prompt),
+                            prompt=PromptTemplate("{context}"), max_context_chars=69)
+        result = chain.invoke("q")
+        self.assertEqual(len(result["answer"]), 69)
+        self.assertTrue(result["answer"].endswith("[10] x"))
+        self.assertEqual(len(result["documents"]), 10)
+        def forbidden(_):
+            raise AssertionError("must not be called")
+        tiny = RetrievalQA(retriever, RunnableLambda(forbidden), max_context_chars=4)
+        self.assertEqual(tiny.invoke("q")["documents"], [])
+        self.assertEqual(list(tiny.stream_events("q"))[0]["documents"], [])
+        blank = RetrievalQA(RunnableLambda(lambda _: [Document("  ")]), RunnableLambda(forbidden),
+                            max_context_chars=10)
+        self.assertEqual(blank.invoke("q")["documents"], [])
+        for invalid in (True, 1.5, "10"):
+            with self.assertRaises(TypeError):
+                RetrievalQA(retriever, FakeChatModel("ok"), max_context_chars=invalid)
+        with self.assertRaises(ValueError):
+            RetrievalQA(retriever, FakeChatModel("ok"), max_context_chars=0)
+
 
 class AsyncRetrievalQATest(unittest.IsolatedAsyncioTestCase):
+    async def test_context_budget_async(self):
+        chain = RetrievalQA(RunnableLambda(lambda _: [Document("中文资料")]),
+                            FakeChatModel(lambda prompt: prompt),
+                            prompt=PromptTemplate("{context}"), max_context_chars=6)
+        result = await chain.ainvoke("q")
+        self.assertEqual(result["answer"], "[1] 中文")
+        self.assertEqual(result["documents"][0].text, "中文")
+
     async def test_native_async_retriever_and_model(self):
         async def retrieve(question):
             return [Document("上下文", {"source": question})]
