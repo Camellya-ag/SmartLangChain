@@ -3,7 +3,7 @@ import inspect
 import math
 import re
 from collections.abc import Callable, Mapping
-from typing import Any, get_type_hints
+from typing import Any, get_args, get_origin, get_type_hints
 
 from .core import Runnable
 
@@ -12,13 +12,16 @@ _JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
 
 
 def _matches_type(value: Any, expected: type) -> bool:
+    if get_origin(expected) is list:
+        element_type = get_args(expected)[0]
+        return type(value) is list and all(_matches_type(element, element_type) for element in value)
     if expected is float:
         return type(value) in (int, float) and (type(value) is int or math.isfinite(value))
     return type(value) is expected
 
 
 class Tool(Runnable):
-    """Wrap a synchronous function with explicitly typed primitive arguments."""
+    """Wrap a synchronous function with explicitly typed JSON arguments."""
 
     def __init__(self, function: Callable, *, name: str | None = None, description: str | None = None):
         if not callable(function) or inspect.iscoroutinefunction(function) or inspect.isgeneratorfunction(function):
@@ -40,15 +43,24 @@ class Tool(Runnable):
             if parameter.kind not in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
                 raise TypeError("Tool parameters must be named; positional-only and variadic parameters are unsupported")
             annotation = annotations.get(parameter.name)
-            if annotation not in _JSON_TYPES:
-                raise TypeError(f"Parameter {parameter.name!r} needs a str, int, float, or bool annotation")
+            supported = any(annotation is candidate for candidate in _JSON_TYPES)
+            array_args = get_args(annotation)
+            supported_list = (get_origin(annotation) is list and len(array_args) == 1
+                              and any(array_args[0] is candidate for candidate in _JSON_TYPES))
+            if not supported and not supported_list:
+                raise TypeError(f"Parameter {parameter.name!r} needs a supported primitive or list annotation")
             if parameter.default is not inspect.Parameter.empty and not _matches_type(parameter.default, annotation):
                 raise TypeError(f"Default for {parameter.name!r} does not match its annotation")
             self._types[parameter.name] = annotation
 
     def to_schema(self) -> dict[str, Any]:
         """Return a fresh chat-completions-style function schema."""
-        properties = {name: {"type": _JSON_TYPES[annotation]} for name, annotation in self._types.items()}
+        properties = {}
+        for name, annotation in self._types.items():
+            if get_origin(annotation) is list:
+                properties[name] = {"type": "array", "items": {"type": _JSON_TYPES[get_args(annotation)[0]]}}
+            else:
+                properties[name] = {"type": _JSON_TYPES[annotation]}
         required = [name for name, parameter in self.signature.parameters.items()
                     if parameter.default is inspect.Parameter.empty]
         return {"type": "function", "function": {"name": self.name, "description": self.description,
@@ -62,11 +74,12 @@ class Tool(Runnable):
             raise TypeError("Tool argument names must be strings")
         arguments = dict(value)
         bound = self.signature.bind(**arguments)
+        bound.apply_defaults()
         for name, argument in bound.arguments.items():
             if not _matches_type(argument, self._types[name]):
-                raise TypeError(f"Argument {name!r} must be {self._types[name].__name__}")
-        bound.apply_defaults()
-        return dict(bound.arguments)
+                raise TypeError(f"Argument {name!r} does not match its annotation")
+        return {name: list(argument) if type(argument) is list else argument
+                for name, argument in bound.arguments.items()}
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
         return self.function(**self.validate_arguments(value))

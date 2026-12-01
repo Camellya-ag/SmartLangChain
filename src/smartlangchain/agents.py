@@ -41,6 +41,11 @@ class ToolExecutionDenied(PermissionError):
     """The caller's execution policy denied a batch of tool requests."""
 
 
+def _readonly_arguments(arguments: Mapping[str, Any]) -> Mapping[str, Any]:
+    return MappingProxyType({name: tuple(value) if type(value) is list else value
+                             for name, value in arguments.items()})
+
+
 @dataclass(frozen=True)
 class AssistantTurn:
     content: str | None
@@ -194,7 +199,7 @@ class ToolAgent(Runnable):
 
     def _check_policy(self, prepared) -> None:
         if self.tool_policy is not None:
-            requests = tuple(ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
+            requests = tuple(ToolExecutionRequest(call.id, call.name, _readonly_arguments(request["arguments"]))
                              for call, request in prepared)
             decision = self.tool_policy(requests)
             if type(decision) is not bool:
@@ -210,7 +215,7 @@ class ToolAgent(Runnable):
         except Exception as exc:
             if self.tool_error_handler is None:
                 raise
-            details = ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
+            details = ToolExecutionRequest(call.id, call.name, _readonly_arguments(request["arguments"]))
             result = self.tool_error_handler(details, exc)
             if not isinstance(result, str):
                 if inspect.iscoroutine(result):
