@@ -134,7 +134,8 @@ class ToolAgent(Runnable):
 
     def __init__(self, model: ToolCallingModel, tools: ToolRegistry, *, max_rounds: int = 5,
                  max_tool_calls: int = 10, system_prompt: str | None = None,
-                 tool_policy: Callable[[tuple[ToolExecutionRequest, ...]], bool] | None = None):
+                 tool_policy: Callable[[tuple[ToolExecutionRequest, ...]], bool] | None = None,
+                 tool_error_handler: Callable[[ToolExecutionRequest, Exception], str] | None = None):
         if not isinstance(model, ToolCallingModel) or not isinstance(tools, ToolRegistry):
             raise TypeError("model and tools must be a ToolCallingModel and ToolRegistry")
         for limit in (max_rounds, max_tool_calls):
@@ -144,9 +145,13 @@ class ToolAgent(Runnable):
             raise TypeError("system_prompt must be a string or None")
         if tool_policy is not None and (not callable(tool_policy) or inspect.iscoroutinefunction(tool_policy)):
             raise TypeError("tool_policy must be a synchronous callable or None")
+        if tool_error_handler is not None and (not callable(tool_error_handler)
+                                               or inspect.iscoroutinefunction(tool_error_handler)):
+            raise TypeError("tool_error_handler must be a synchronous callable or None")
         self.model, self.tools = model, tools
         self.max_rounds, self.max_tool_calls, self.system_prompt = max_rounds, max_tool_calls, system_prompt
         self.tool_policy = tool_policy
+        self.tool_error_handler = tool_error_handler
 
     def _initial_messages(self, value: str | Mapping[str, Any]) -> list[dict[str, Any]]:
         if isinstance(value, str):
@@ -199,6 +204,20 @@ class ToolAgent(Runnable):
             if not decision:
                 raise ToolExecutionDenied("Tool execution denied by policy")
 
+    def _execute_tool(self, call, request):
+        try:
+            return self.tools.invoke(request)
+        except Exception as exc:
+            if self.tool_error_handler is None:
+                raise
+            details = ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
+            result = self.tool_error_handler(details, exc)
+            if not isinstance(result, str):
+                if inspect.iscoroutine(result):
+                    result.close()
+                raise TypeError("tool_error_handler must return a string")
+            return result
+
     @staticmethod
     def _append_calls(messages, turn, prepared) -> None:
         messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
@@ -222,7 +241,7 @@ class ToolAgent(Runnable):
             self._check_policy(prepared)
             self._append_calls(messages, turn, prepared)
             for call, request in prepared:
-                self._append_result(messages, call, self.tools.invoke(request))
+                self._append_result(messages, call, self._execute_tool(call, request))
             count += len(prepared)
         raise RuntimeError("Agent reached max_rounds")
 
@@ -240,7 +259,7 @@ class ToolAgent(Runnable):
                 await asyncio.to_thread(self._check_policy, prepared)
             self._append_calls(messages, turn, prepared)
             for call, request in prepared:
-                result = await asyncio.to_thread(self.tools.invoke, request)
+                result = await asyncio.to_thread(self._execute_tool, call, request)
                 self._append_result(messages, call, result)
             count += len(prepared)
         raise RuntimeError("Agent reached max_rounds")
