@@ -182,7 +182,22 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
 
-`HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引只保存在内存，使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
+`HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
+
+索引可以保存为本地 JSON 快照，并在后续启动时恢复，无需重新嵌入已保存文档：
+
+```python
+from smartlangchain import HashEmbeddings, InMemoryVectorStore
+
+# 使用上面已创建并填充的 store；实际应用中应将文件放到受保护的目录。
+store.save_local("my-index.json", embedding_id="hash-v1-dim128")
+restored = InMemoryVectorStore.load_local(
+    "my-index.json", HashEmbeddings(128), embedding_id="hash-v1-dim128"
+)
+print(restored.as_retriever(k=1).invoke("检索文档"))
+```
+
+`embedding_id` 由调用方指定并在加载时校验，应包含模型、版本、维度及影响向量的配置；它不能自动识别错误配置，加载时仍须提供与建库时相同的模型。保存会原子替换目标文件，文件包含明文文档、元数据和向量；请自行保护并避免提交到公开仓库。元数据须是标准 JSON 对象，不能包含循环引用或非有限数字。快照加载到内存中，仅适合小规模数据，并非数据库或并发写入方案。
 
 也可以使用兼容 [Embeddings API](https://platform.openai.com/docs/api-reference/embeddings/create) 的模型服务：
 
@@ -220,4 +235,4 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 
 ## 后续方向
 
-项目将逐步探索流式执行、向量索引持久化和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
+项目将逐步探索流式执行、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。

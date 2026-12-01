@@ -1,12 +1,61 @@
 """A small, explicit in-memory vector index with cosine similarity."""
 from collections.abc import Sequence
 from copy import deepcopy
+import json
 import math
 from numbers import Real
+import os
+from pathlib import Path
+import tempfile
 
 from .core import Runnable
 from .documents import Document
 from .embeddings import Embeddings
+
+
+def _embedding_id(value: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("embedding_id must be a nonempty string")
+
+
+def _validate_json_value(value, active: set[int] | None = None) -> None:
+    if value is None or type(value) in (str, bool, int):
+        return
+    if type(value) is float:
+        if math.isfinite(value):
+            return
+        raise ValueError("Metadata floats must be finite")
+    if type(value) not in (list, dict):
+        raise TypeError("Metadata must contain only JSON values")
+    if active is None:
+        active = set()
+    if id(value) in active:
+        raise ValueError("Metadata must not contain cycles")
+    active.add(id(value))
+    try:
+        if isinstance(value, dict):
+            if not all(isinstance(key, str) for key in value):
+                raise TypeError("Metadata keys must be strings")
+            children = value.values()
+        else:
+            children = value
+        for child in children:
+            _validate_json_value(child, active)
+    finally:
+        active.remove(id(value))
+
+
+def _unique_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate key in vector index")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError("Non-finite number in vector index")
 
 
 def _validate_search_options(k: int, min_score: float | None) -> None:
@@ -91,6 +140,59 @@ class InMemoryVectorStore:
 
     def as_retriever(self, *, k: int = 4, min_score: float | None = None) -> "VectorStoreRetriever":
         return VectorStoreRetriever(self, k=k, min_score=min_score)
+
+    def save_local(self, path: str | os.PathLike[str], *, embedding_id: str) -> None:
+        """Atomically replace a JSON snapshot; embedding_id is supplied by the caller."""
+        _embedding_id(embedding_id)
+        entries = []
+        for document, vector in self._entries:
+            if not isinstance(document.metadata, dict):
+                raise TypeError("Document metadata must be a JSON object")
+            _validate_json_value(document.metadata)
+            entries.append({"text": document.text, "metadata": document.metadata, "vector": vector})
+        payload = {"version": 1, "embedding_id": embedding_id, "dimensions": self._dimensions, "entries": entries}
+        serialized = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        destination = Path(path).absolute()
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=destination.parent,
+                                             prefix=".smartlangchain-", suffix=".tmp", delete=False) as file:
+                temp_path = Path(file.name)
+                file.write(serialized)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(temp_path, destination)
+        finally:
+            if temp_path is not None:
+                temp_path.unlink(missing_ok=True)
+
+    @classmethod
+    def load_local(cls, path: str | os.PathLike[str], embeddings: Embeddings, *, embedding_id: str) -> "InMemoryVectorStore":
+        """Load and validate a snapshot without embedding the stored documents again."""
+        _embedding_id(embedding_id)
+        store = cls(embeddings)
+        with Path(path).open("r", encoding="utf-8") as file:
+            payload = json.load(file, object_pairs_hook=_unique_keys, parse_constant=_reject_constant)
+        if not isinstance(payload, dict) or set(payload) != {"version", "embedding_id", "dimensions", "entries"}:
+            raise ValueError("Invalid vector index format")
+        if type(payload["version"]) is not int or payload["version"] != 1:
+            raise ValueError("Unsupported vector index version")
+        if payload["embedding_id"] != embedding_id:
+            raise ValueError("Vector index embedding_id does not match")
+        dimensions, entries = payload["dimensions"], payload["entries"]
+        if not isinstance(entries, list) or (entries and (type(dimensions) is not int or dimensions <= 0)):
+            raise ValueError("Invalid vector index dimensions or entries")
+        if not entries and dimensions is not None:
+            raise ValueError("Empty vector index must have no dimensions")
+        pending = []
+        for entry in entries:
+            if (not isinstance(entry, dict) or set(entry) != {"text", "metadata", "vector"}
+                    or not isinstance(entry["text"], str) or not isinstance(entry["metadata"], dict)):
+                raise ValueError("Invalid vector index entry")
+            _validate_json_value(entry["metadata"])
+            pending.append((Document(entry["text"], entry["metadata"]), _normalized(entry["vector"], dimensions)))
+        store._dimensions, store._entries = dimensions, pending
+        return store
 
 
 class VectorStoreRetriever(Runnable):
