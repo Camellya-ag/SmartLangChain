@@ -35,6 +35,19 @@ class ChatTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             FakeChatModel("ok").invoke([])
 
+    def test_optional_history_can_be_omitted_but_is_validated_when_present(self):
+        prompt = ChatPromptTemplate([("system", "助手"), MessagesPlaceholder("history", optional=True),
+                                     ("user", "{question}")])
+        first = {"question": "你好"}
+        self.assertEqual(prompt.invoke(first), [Message("system", "助手"), Message("user", "你好")])
+        history = [Message("user", "你好"), Message("assistant", "你好！")]
+        self.assertEqual(prompt.invoke({**first, "history": history}),
+                         [Message("system", "助手"), *history, Message("user", "你好")])
+        with self.assertRaises(TypeError):
+            prompt.invoke({**first, "history": None})
+        with self.assertRaises(TypeError):
+            MessagesPlaceholder("history", optional=1)
+
     def test_model_serializes_roles_in_order(self):
         messages = [Message("system", "规则"), Message("user", "你好"), Message("assistant", "你好！"),
                     Message("user", "再见")]

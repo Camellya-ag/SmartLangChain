@@ -294,7 +294,9 @@ answer = chain.invoke({
 print(answer)
 ```
 
-模板本身不会自动存储历史。需要自动管理时，可用包装器：
+模板本身不会自动存储历史。手动传入历史时，可以使用 `MessagesPlaceholder("history", optional=True)`：第一轮可省略 `history`，后续传入 `Message` 列表；显式传入 `None` 或其他类型仍会报错。默认 `optional=False`，缺少历史字段会报错。
+
+需要自动管理历史时，可用包装器：
 
 ```python
 from smartlangchain import InMemoryChatHistory, RunnableWithMessageHistory

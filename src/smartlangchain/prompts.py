@@ -100,10 +100,13 @@ class FewShotPromptTemplate(_PartialPrompt):
 class MessagesPlaceholder:
     """Insert a list of existing messages from an input mapping."""
 
-    def __init__(self, variable_name: str):
+    def __init__(self, variable_name: str, *, optional: bool = False):
         if not isinstance(variable_name, str) or not variable_name:
             raise ValueError("variable_name must be a nonempty string")
+        if not isinstance(optional, bool):
+            raise TypeError("optional must be a bool")
         self.variable_name = variable_name
+        self.optional = optional
 
 
 class ChatPromptTemplate(_PartialPrompt):
@@ -127,6 +130,8 @@ class ChatPromptTemplate(_PartialPrompt):
         result = []
         for item in self.messages:
             if isinstance(item, MessagesPlaceholder):
+                if item.optional and item.variable_name not in value:
+                    continue
                 history = value[item.variable_name]
                 if not isinstance(history, list) or not all(isinstance(m, Message) for m in history):
                     raise TypeError("A message placeholder must contain a list of Message objects")
