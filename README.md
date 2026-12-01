@@ -9,6 +9,7 @@
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
+- **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
@@ -39,6 +40,7 @@ python examples/streaming_memory.py
 python examples/tracing.py
 python examples/retrieval_qa.py
 python examples/conversational_rag.py
+python examples/hybrid_retrieval.py
 python -m unittest discover -s tests -v
 ```
 
@@ -265,6 +267,19 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。示例见 `examples/conversational_rag.py`。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
+
+可使用加权倒数排名融合（RRF）组合不同检索器，无需让它们提供相同尺度的分数：
+
+```python
+from smartlangchain import EnsembleRetriever, InMemoryRetriever
+
+lexical = InMemoryRetriever(chunks, k=4)
+vector = store.as_retriever(k=4, min_score=0.1)
+hybrid = EnsembleRetriever([lexical, vector], weights=[1, 1], k=4)
+documents = hybrid.invoke("检索文档")
+```
+
+融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source` 和 `start` 去重，保留首次出现的文档；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
 
 索引可以保存为本地 JSON 快照，并在后续启动时恢复，无需重新嵌入已保存文档：
 

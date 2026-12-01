@@ -12,7 +12,7 @@ from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHi
 from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, StringOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
-from .retrievers import InMemoryRetriever
+from .retrievers import EnsembleRetriever, InMemoryRetriever
 from .tools import Tool, ToolRegistry
 from .tracing import TraceEvent, TracedRunnable
 from .vectorstores import InMemoryVectorStore, VectorStoreRetriever
@@ -25,4 +25,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
-           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA"]
+           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
+           "EnsembleRetriever"]
