@@ -1,6 +1,7 @@
 """Documents and character-based splitting."""
 from dataclasses import dataclass, field
 from copy import deepcopy
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 
@@ -31,18 +32,29 @@ class TextSplitter:
             raise ValueError("Require chunk_size > 0 and 0 <= chunk_overlap < chunk_size")
         self.chunk_size, self.chunk_overlap = chunk_size, chunk_overlap
 
-    def split_documents(self, documents: list[Document]) -> list[Document]:
-        chunks = []
-        for doc in documents:
-            base_offset = _base_offset(doc)
-            start = 0
-            while start < len(doc.text):
-                end = min(start + self.chunk_size, len(doc.text))
-                chunks.append(_chunk(doc, start, end, base_offset))
-                if end == len(doc.text):
-                    break
-                start = end - self.chunk_overlap
-        return chunks
+    def split_documents(self, documents: Iterable[Document]) -> list[Document]:
+        return list(self.iter_split_documents(documents))
+
+    def iter_split_documents(self, documents: Iterable[Document]) -> Iterator[Document]:
+        """Yield chunks one document at a time and close the upstream iterator."""
+        iterator = iter(documents)
+        try:
+            for document in iterator:
+                yield from self._split_one(document)
+        finally:
+            close = getattr(iterator, "close", None)
+            if close:
+                close()
+
+    def _split_one(self, doc: Document) -> Iterator[Document]:
+        base_offset = _base_offset(doc)
+        start = 0
+        while start < len(doc.text):
+            end = min(start + self.chunk_size, len(doc.text))
+            yield _chunk(doc, start, end, base_offset)
+            if end == len(doc.text):
+                break
+            start = end - self.chunk_overlap
 
 
 class BoundaryTextSplitter(TextSplitter):
@@ -56,22 +68,19 @@ class BoundaryTextSplitter(TextSplitter):
             raise ValueError("separators must be a nonempty tuple of nonempty strings")
         self.separators = separators
 
-    def split_documents(self, documents: list[Document]) -> list[Document]:
-        chunks = []
-        for document in documents:
-            base_offset = _base_offset(document)
-            start = 0
-            while start < len(document.text):
-                end = min(start + self.chunk_size, len(document.text))
-                if end < len(document.text):
-                    for separator in self.separators:
-                        position = document.text.rfind(separator, start, end)
-                        boundary = position + len(separator)
-                        if position >= 0 and boundary > start + self.chunk_overlap:
-                            end = boundary
-                            break
-                chunks.append(_chunk(document, start, end, base_offset))
-                if end == len(document.text):
-                    break
-                start = end - self.chunk_overlap
-        return chunks
+    def _split_one(self, document: Document) -> Iterator[Document]:
+        base_offset = _base_offset(document)
+        start = 0
+        while start < len(document.text):
+            end = min(start + self.chunk_size, len(document.text))
+            if end < len(document.text):
+                for separator in self.separators:
+                    position = document.text.rfind(separator, start, end)
+                    boundary = position + len(separator)
+                    if position >= 0 and boundary > start + self.chunk_overlap:
+                        end = boundary
+                        break
+            yield _chunk(document, start, end, base_offset)
+            if end == len(document.text):
+                break
+            start = end - self.chunk_overlap

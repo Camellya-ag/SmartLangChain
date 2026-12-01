@@ -56,6 +56,7 @@ python examples/reranking.py
 python examples/map_reduce.py
 python examples/csv_retrieval.py
 python examples/jsonlines_retrieval.py
+python examples/lazy_index.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
 python examples/routing.py
@@ -333,6 +334,8 @@ CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头�
 `JSONLinesLoader("./documents.jsonl", text_key="text", metadata_keys=("category",))` 将每行 JSON 对象的字符串字段加载为正文，并保留选定的标量字段作为元数据。空行会跳过；`row` 为从 1 开始的记录序号，`line` 为物理行号，`source` 为文件路径，`start` 由切分器生成且相对于正文。指定字段缺失、重复键、非有限数字或非法 JSON 会报错并标明行号；`source`、`row`、`line`、`start` 是保留元数据名。默认使用兼容 BOM 的 UTF-8；目录加载器不会自动解析 JSON Lines。
 
 加载器也提供 `lazy_load()` 迭代器。CSV 和 JSON Lines 按记录读取，目录加载器按文件读取，`TextLoader` 仍一次读取整个文件；自定义加载器未重写时会回退到 `load()`。提前退出时应关闭迭代器，例如 `with closing(loader.lazy_load()) as documents:`（先从 `contextlib` 导入 `closing`）。逐条读取可能在已处理部分记录后才遇到错误，应用需处理已产生的索引写入等副作用；`load()` 则仍返回完整列表或抛出异常。
+
+两种切分器也提供 `iter_split_documents(documents)`，可以直接接收加载器迭代器并逐个生成分块，提前关闭时会关闭上游迭代器；`split_documents` 仍返回列表。配合小批量 `add_documents` 可减少构建过程中的临时内存，示例见 `examples/lazy_index.py`。内存索引本身仍会保留全部已添加的分块；如果后续批次失败，先前已写入的批次不会回滚。
 
 `BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
 
