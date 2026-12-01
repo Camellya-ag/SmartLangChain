@@ -239,6 +239,8 @@ print(registry.invoke({"name": "add", "arguments": {"a": 2, "b": 3}}))  # 5
 
 原生异步函数可使用 `AsyncTool`，通过 `await registry.ainvoke({...})` 或 `await agent.ainvoke(...)` 调用；同一注册表可混合同步和异步工具。同步 Agent 遇到包含异步工具的批次会在执行该批任何工具之前报错。异步 Agent 顺序等待工具，原生异步工具的取消行为由其自身实现；同步工具仍在线程中运行。
 
+带类型标注的可调用对象也可作为工具；异步 `__call__` 使用 `AsyncTool`。工具必须返回已完成的结果，若同步函数意外返回协程、等待对象或生成器，会抛出 `TypeError`；已有的工具副作用不会回滚。
+
 `ToolAgent` 可连接兼容 Chat Completions 工具调用的服务：
 
 ```python

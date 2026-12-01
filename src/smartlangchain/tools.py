@@ -1,6 +1,7 @@
 """Explicit, typed function tools and dispatch without automatic model execution."""
 import inspect
 import asyncio
+from functools import partial
 import math
 import re
 from collections.abc import Callable, Mapping
@@ -10,6 +11,28 @@ from .core import Runnable
 
 
 _JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
+
+
+def _is_function_kind(function: Callable, predicate: Callable) -> bool:
+    if predicate(function):
+        return True
+    while isinstance(function, partial):
+        function = function.func
+    return predicate(function) or predicate(getattr(function, "__call__", None))
+
+
+def _annotation_target(function: Callable) -> Callable:
+    while isinstance(function, partial):
+        function = function.func
+    return function if inspect.isfunction(function) or inspect.ismethod(function) else function.__call__
+
+
+def _completed_result(value: Any) -> Any:
+    if inspect.isawaitable(value) or inspect.isgenerator(value) or inspect.isasyncgen(value):
+        if inspect.iscoroutine(value) or inspect.isgenerator(value):
+            value.close()
+        raise TypeError("Tool functions must return a completed result, not an awaitable or generator")
+    return value
 
 
 def _matches_type(value: Any, expected: type) -> bool:
@@ -35,7 +58,7 @@ class Tool(Runnable):
         self.function = function
         self.signature = inspect.signature(function)
         try:
-            annotations = get_type_hints(function)
+            annotations = get_type_hints(_annotation_target(function))
         except (NameError, TypeError) as exc:
             raise ValueError("Tool annotations must resolve to supported types") from exc
         self._types: dict[str, type] = {}
@@ -55,8 +78,9 @@ class Tool(Runnable):
 
     @staticmethod
     def _validate_function(function: Callable) -> None:
-        if (not callable(function) or inspect.iscoroutinefunction(function) or inspect.isgeneratorfunction(function)
-                or inspect.isasyncgenfunction(function)):
+        if (not callable(function) or any(_is_function_kind(function, predicate) for predicate in
+                                         (inspect.iscoroutinefunction, inspect.isgeneratorfunction,
+                                          inspect.isasyncgenfunction))):
             raise TypeError("Tool requires a synchronous function")
 
     def to_schema(self) -> dict[str, Any]:
@@ -88,7 +112,7 @@ class Tool(Runnable):
                 for name, argument in bound.arguments.items()}
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
-        return self.function(**self.validate_arguments(value))
+        return _completed_result(self.function(**self.validate_arguments(value)))
 
 
 class AsyncTool(Tool):
@@ -96,14 +120,14 @@ class AsyncTool(Tool):
 
     @staticmethod
     def _validate_function(function: Callable) -> None:
-        if not inspect.iscoroutinefunction(function):
+        if not callable(function) or not _is_function_kind(function, inspect.iscoroutinefunction):
             raise TypeError("AsyncTool requires an async function")
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
         raise TypeError("AsyncTool requires ainvoke")
 
     async def ainvoke(self, value: Mapping[str, Any]) -> Any:
-        return await self.function(**self.validate_arguments(value))
+        return _completed_result(await self.function(**self.validate_arguments(value)))
 
 
 class ToolRegistry(Runnable):
