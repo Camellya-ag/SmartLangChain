@@ -60,6 +60,13 @@ class SQLiteMemoryTest(unittest.TestCase):
             self.store.clear(" ")
         self.assertEqual(self.store.get_messages("a"), [])
 
+    def test_invalid_timeout_does_not_create_database(self):
+        path = Path(self.temp.name) / "invalid.sqlite"
+        for timeout in (0, -1, True, float("nan"), float("inf"), "1", 10**400):
+            with self.subTest(timeout=timeout), self.assertRaises(ValueError):
+                SQLiteChatHistory(path, timeout=timeout)
+            self.assertFalse(path.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

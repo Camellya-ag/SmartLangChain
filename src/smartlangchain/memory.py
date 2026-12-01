@@ -3,6 +3,8 @@ from abc import ABC, abstractmethod
 import asyncio
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import closing
+import math
+from numbers import Real
 from os import PathLike, fspath
 from os.path import abspath
 import sqlite3
@@ -121,8 +123,14 @@ class SQLiteChatHistory(ChatHistoryStore):
         path = fspath(path)
         if not isinstance(path, str) or not path.strip() or path == ":memory:" or path.startswith("file:"):
             raise ValueError("path must be a nonempty SQLite file path, not an SQLite URI or :memory:")
-        if timeout <= 0:
-            raise ValueError("timeout must be positive")
+        if isinstance(timeout, bool) or not isinstance(timeout, Real):
+            raise ValueError("timeout must be a positive finite number")
+        try:
+            timeout = float(timeout)
+        except OverflowError as exc:
+            raise ValueError("timeout must be a positive finite number") from exc
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a positive finite number")
         self.path, self.timeout = abspath(path), timeout
         with closing(self._connect()) as connection, connection:
             connection.execute("""CREATE TABLE IF NOT EXISTS smartlangchain_turns (
