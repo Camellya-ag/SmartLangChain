@@ -473,6 +473,19 @@ removed = store.replace_source("/data/guide.md", new_chunks)  # 返回替换掉�
 
 `where` 支持顶层字符串键与 JSON 标量的精确类型和值匹配，多个条件同时满足；缺失字段不匹配，`True` 不等于整数 `1`。过滤在计算排名前执行。它是检索功能，不是权限隔离或访问控制；应用仍需自行校验访问权限。`delete_sources` 删除匹配 `metadata["source"]` 的所有分块；`replace_source` 在所有新分块完成向量化并通过验证后才替换旧分块，空列表不允许用于替换。修改仅在内存中生效，需重新调用 `save_local` 才会更新快照；该存储不支持并发读写。
 
+也可使用操作符筛选多个值或数值范围，例如：
+
+```python
+where = {
+    "category": {"$in": ["guide", "tutorial"]},
+    "year": {"$gte": 2023, "$lt": 2026},
+    "status": {"$ne": "archived"},
+}
+retriever = store.as_retriever(k=4, where=where)
+```
+
+`$in` 接收非空标量列表，`$ne` 排除指定标量；它们和直接匹配一样区分类型。`$gt`、`$gte`、`$lt`、`$lte` 比较有限数值，整数和浮点数按数值比较，布尔值不参与范围比较。同一字段的多个操作符以及多个字段之间均为 AND，缺失字段对所有操作符都不匹配。操作符映射不能空置，未知操作符或非法参数会报错；不支持嵌套字段或逻辑 OR。筛选条件会复制，适用于向量、MMR 和两个关键词检索器。
+
 向量库也支持最大边际相关性（MMR）检索，以减少高度相似的结果：
 
 ```python
