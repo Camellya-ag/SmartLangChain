@@ -67,6 +67,18 @@ def _validate_search_options(k: int, min_score: float | None) -> None:
         raise ValueError("min_score must be between -1 and 1")
 
 
+def _validate_mmr_options(k: int, fetch_k: int, lambda_mult: float) -> None:
+    if isinstance(fetch_k, bool) or not isinstance(fetch_k, int) or fetch_k < k:
+        raise ValueError("fetch_k must be an integer greater than or equal to k")
+    if (isinstance(lambda_mult, bool) or not isinstance(lambda_mult, Real)
+            or not 0 <= lambda_mult <= 1):
+        raise ValueError("lambda_mult must be between 0 and 1")
+
+
+def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
+    return max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(left, right))))
+
+
 def _normalized(vector: Sequence[float], dimensions: int | None = None) -> tuple[float, ...]:
     if not isinstance(vector, (list, tuple)) or not vector:
         raise ValueError("Embedding must be a nonempty list or tuple")
@@ -154,6 +166,11 @@ class InMemoryVectorStore:
 
     def similarity_search_with_score(self, query: str, *, k: int = 4, min_score: float | None = None,
                                      where: Mapping[str, object] | None = None) -> list[tuple[Document, float]]:
+        ranked = self._ranked_candidates(query, k, min_score, where)
+        return [(deepcopy(document), score) for score, _, document, _ in ranked[:k]]
+
+    def _ranked_candidates(self, query: str, k: int, min_score: float | None,
+                           where: Mapping[str, object] | None):
         if not isinstance(query, str):
             raise TypeError("query must be a string")
         _validate_search_options(k, min_score)
@@ -165,15 +182,38 @@ class InMemoryVectorStore:
         query_vector = _normalized(self.embeddings.embed_query(query), self._dimensions)
         ranked = []
         for index, document, vector in candidates:
-            score = max(-1.0, min(1.0, math.fsum(a * b for a, b in zip(query_vector, vector))))
+            score = _cosine(query_vector, vector)
             if min_score is None or score >= min_score:
-                ranked.append((score, index, document))
+                ranked.append((score, index, document, vector))
         ranked.sort(key=lambda entry: (-entry[0], entry[1]))
-        return [(deepcopy(document), score) for score, _, document in ranked[:k]]
+        return ranked
+
+    def max_marginal_relevance_search(self, query: str, *, k: int = 4, fetch_k: int = 20,
+                                      lambda_mult: float = 0.5, min_score: float | None = None,
+                                      where: Mapping[str, object] | None = None) -> list[Document]:
+        """Select relevant candidates while penalizing similarity to selected documents."""
+        _validate_search_options(k, min_score)
+        _validate_mmr_options(k, fetch_k, lambda_mult)
+        candidates = self._ranked_candidates(query, k, min_score, where)[:fetch_k]
+        if not candidates:
+            return []
+        selected = [candidates.pop(0)]
+        while candidates and len(selected) < k:
+            best = max(range(len(candidates)), key=lambda index: (
+                lambda_mult * candidates[index][0]
+                - (1 - lambda_mult) * max(_cosine(candidates[index][3], item[3]) for item in selected)))
+            selected.append(candidates.pop(best))
+        return [deepcopy(item[2]) for item in selected]
 
     def as_retriever(self, *, k: int = 4, min_score: float | None = None,
                      where: Mapping[str, object] | None = None) -> "VectorStoreRetriever":
         return VectorStoreRetriever(self, k=k, min_score=min_score, where=where)
+
+    def as_mmr_retriever(self, *, k: int = 4, fetch_k: int = 20, lambda_mult: float = 0.5,
+                         min_score: float | None = None,
+                         where: Mapping[str, object] | None = None) -> "MMRVectorStoreRetriever":
+        return MMRVectorStoreRetriever(self, k=k, fetch_k=fetch_k, lambda_mult=lambda_mult,
+                                       min_score=min_score, where=where)
 
     def delete_sources(self, sources: list[str]) -> int:
         """Remove all indexed chunks whose source matches; return the number removed."""
@@ -257,3 +297,17 @@ class VectorStoreRetriever(Runnable):
     def invoke(self, value: str) -> list[Document]:
         return [doc for doc, _ in self.store.similarity_search_with_score(
             value, k=self.k, min_score=self.min_score, where=self._where)]
+
+
+class MMRVectorStoreRetriever(VectorStoreRetriever):
+    def __init__(self, store: InMemoryVectorStore, *, k: int = 4, fetch_k: int = 20,
+                 lambda_mult: float = 0.5, min_score: float | None = None,
+                 where: Mapping[str, object] | None = None):
+        super().__init__(store, k=k, min_score=min_score, where=where)
+        _validate_mmr_options(k, fetch_k, lambda_mult)
+        self.fetch_k, self.lambda_mult = fetch_k, lambda_mult
+
+    def invoke(self, value: str) -> list[Document]:
+        return self.store.max_marginal_relevance_search(
+            value, k=self.k, fetch_k=self.fetch_k, lambda_mult=self.lambda_mult,
+            min_score=self.min_score, where=self._where)

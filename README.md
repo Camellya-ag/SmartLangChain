@@ -344,6 +344,15 @@ removed = store.replace_source("/data/guide.md", new_chunks)  # 返回替换掉�
 
 `where` 支持顶层字符串键与 JSON 标量的精确类型和值匹配，多个条件同时满足；缺失字段不匹配，`True` 不等于整数 `1`。过滤在计算排名前执行。它是检索功能，不是权限隔离或访问控制；应用仍需自行校验访问权限。`delete_sources` 删除匹配 `metadata["source"]` 的所有分块；`replace_source` 在所有新分块完成向量化并通过验证后才替换旧分块，空列表不允许用于替换。修改仅在内存中生效，需重新调用 `save_local` 才会更新快照；该存储不支持并发读写。
 
+向量库也支持最大边际相关性（MMR）检索，以减少高度相似的结果：
+
+```python
+diverse = store.as_mmr_retriever(k=4, fetch_k=20, lambda_mult=0.5, min_score=0.1)
+documents = diverse.invoke("检索问题")
+```
+
+MMR 先按查询余弦相似度选取最多 `fetch_k` 个候选，再依次平衡相关性与已选文档的相似度；第一条始终是最相关的结果。`lambda_mult` 在 0 到 1 之间，越大越重视相关性；`fetch_k` 不能小于 `k`。`where` 和 `min_score` 在筛选候选时生效，分数阈值是查询相似度，不是 MMR 分数。同分按候选排名顺序处理，返回的文档是副本；该方法对内存候选集逐个比较，适合小规模数据。
+
 可使用加权倒数排名融合（RRF）组合不同检索器，无需让它们提供相同尺度的分数：
 
 ```python

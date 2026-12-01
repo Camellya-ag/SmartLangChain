@@ -22,14 +22,14 @@ from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever
 from .retry import RunnableWithRetry
 from .tools import Tool, ToolRegistry
 from .tracing import TraceEvent, TracedRunnable
-from .vectorstores import InMemoryVectorStore, VectorStoreRetriever
+from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorStoreRetriever
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
            "TextSplitter", "FakeChatModel", "OpenAICompatibleChatModel",
            "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
-           "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
+           "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
