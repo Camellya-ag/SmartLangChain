@@ -1,5 +1,6 @@
 """Minimal model adapters; no SDK dependency is required."""
 import json
+import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -24,6 +25,36 @@ class FakeChatModel(Runnable):
         if not isinstance(result, str):
             raise TypeError("FakeChatModel response callable must return a string")
         return result
+
+
+class FakeSequenceChatModel(Runnable):
+    """Return scripted responses in order, with optional cycling."""
+
+    def __init__(self, responses: list[str] | tuple[str, ...], *, repeat: bool = False):
+        if (not isinstance(responses, (list, tuple)) or not responses
+                or not all(isinstance(response, str) for response in responses)):
+            raise ValueError("responses must be a nonempty list or tuple of strings")
+        if not isinstance(repeat, bool):
+            raise TypeError("repeat must be a bool")
+        self._responses, self.repeat = tuple(responses), repeat
+        self._index = 0
+        self._lock = threading.Lock()
+
+    def invoke(self, value: str | list[Message]) -> str:
+        normalize_messages(value)
+        with self._lock:
+            if self._index >= len(self._responses):
+                if not self.repeat:
+                    raise RuntimeError("FakeSequenceChatModel responses are exhausted")
+                self._index = 0
+            response = self._responses[self._index]
+            self._index += 1
+            return response
+
+    def reset(self) -> None:
+        """Start again at the first response."""
+        with self._lock:
+            self._index = 0
 
 
 class OpenAICompatibleChatModel(Runnable):

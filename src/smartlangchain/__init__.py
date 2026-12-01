@@ -16,7 +16,7 @@ from .loaders import CSVLoader, DirectoryLoader, DocumentLoader, JSONLinesLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
 from .model_options import ChatGenerationOptions
-from .models import FakeChatModel, OpenAICompatibleChatModel
+from .models import FakeChatModel, FakeSequenceChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
 from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever, MultiQueryRetriever, RerankingRetriever
@@ -26,7 +26,7 @@ from .tracing import TraceEvent, TracedRunnable, TracedToolCallingModel, TracedT
 from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorStoreRetriever
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
-           "TextSplitter", "FakeChatModel", "OpenAICompatibleChatModel",
+           "TextSplitter", "FakeChatModel", "FakeSequenceChatModel", "OpenAICompatibleChatModel",
            "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "AsyncTool", "ToolRegistry",

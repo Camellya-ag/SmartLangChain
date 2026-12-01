@@ -38,6 +38,7 @@ cd SmartLangChain
 python -m pip install -e .
 python examples/basic_rag.py
 python examples/conversation.py
+python examples/fake_sequence.py
 python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
@@ -77,6 +78,8 @@ print(chain.invoke({"topic": "链"}))
 ```
 
 `FakeChatModel` 用于离线演示，可接收固定字符串或返回字符串的同步函数；它校验输入消息和输出类型，不会调用真实模型。原生异步函数可通过 `AsyncRunnableLambda` 接入链。
+
+多轮离线测试也可使用 `FakeSequenceChatModel(["第一条回复", "第二条回复"])`：每次调用按顺序消费一条回复，默认耗尽后报错；可设置 `repeat=True` 循环，或调用 `reset()` 从头开始。回复序列由模型实例共享，并非按会话隔离；并发调用会安全地分配回复，但各请求获得回复的先后次序取决于调度。其 `stream` 每次只返回一个完整字符串，异步调用仍在线程中执行。离线示例见 `examples/fake_sequence.py`。
 
 条件分支和字段赋值可以按输入选择处理流程：
 
