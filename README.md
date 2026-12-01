@@ -33,6 +33,7 @@ python examples/local_documents.py
 python examples/async_chain.py
 python examples/tool_agent.py
 python examples/streaming.py
+python examples/streaming_memory.py
 python -m unittest discover -s tests -v
 ```
 
@@ -77,7 +78,7 @@ with closing(chain.stream({"topic": "流式输出"})) as chunks:
         print(chunk, end="", flush=True)
 ```
 
-请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；因此 JSON 解析器、记忆包装器和 Agent 不会提供逐块输出或自动保存流式记忆。当前没有异步流、流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
+请通过环境变量或其他安全方式提供真实密钥。该适配器解析文本型 Chat Completions SSE（LF/CRLF），要求正常结束标记；出错或截断时可能已经输出部分文本，随后会抛出异常。提前退出时应关闭迭代器以释放连接。默认组件会缓冲上游数据后再执行，`StringOutputParser` 则逐块透传；JSON 解析器和 Agent 不提供逐块输出。当前没有异步流、流式工具调用；其他供应商的兼容性需实测。无需网络的演示见 `examples/streaming.py`。
 
 聊天提示可以显式传入历史，模型也仍然接受普通字符串：
 
@@ -112,6 +113,8 @@ store.clear("alice")         # 只清除该会话
 ```
 
 `session_id` 由调用方提供并负责隔离；`history` 由包装器注入，不应同时传入。包装器仅在链成功返回字符串时保存一对用户和助手消息；链抛错或返回其他类型时不会记录该轮。`max_turns` 限制传入模型的历史轮数，不删除存储内容；省略时传入全部历史。内存存储在进程退出后丢失，不支持并发访问。自定义存储可实现 `ChatHistoryStore`；其 `append_turn` 应原子地保存两个消息。请勿在不可信用户之间共享会话 ID，真实服务还需自行控制存储大小、访问权限及隐私。
+
+记忆包装器也支持同步文本流：使用 `with closing(conversation.stream({...})) as chunks:` 并完整遍历 `chunks`。只有上游流正常结束且保存成功后，该轮完整文本才写入历史；提前关闭、流中断或出现非文本分块时不保存。保存发生在最后一个文本块之后，调用方必须继续迭代直到结束才能触发保存；存储失败也可能发生在部分或全部文本已显示之后。完整回答会暂存在内存中。离线示例见 `examples/streaming_memory.py`。
 
 要在进程退出后保留对话，可将存储替换为 SQLite（路径的父目录须已存在）：
 

@@ -1,7 +1,7 @@
 """Explicit session histories and a runnable that manages conversational turns."""
 from abc import ABC, abstractmethod
 import asyncio
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from contextlib import closing
 from os import PathLike, fspath
 from os.path import abspath
@@ -159,6 +159,24 @@ class RunnableWithMessageHistory(Runnable):
         answer = self.runnable.invoke(chain_input)
         self.store.append_turn(session_id, *self._turn(question, answer))
         return answer
+
+    def stream(self, value: Mapping[str, Any]) -> Iterator[str]:
+        """Stream text and save a turn only after the upstream completes successfully."""
+        session_id, question, chain_input = self._validate_input(value)
+        self._inject_history(chain_input, self.store.get_messages(session_id))
+        chunks = iter(self.runnable.stream(chain_input))
+        parts: list[str] = []
+        try:
+            for chunk in chunks:
+                if not isinstance(chunk, str):
+                    raise TypeError("The wrapped runnable must stream strings")
+                parts.append(chunk)
+                yield chunk
+        finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
+        self.store.append_turn(session_id, *self._turn(question, "".join(parts)))
 
     async def ainvoke(self, value: Mapping[str, Any]) -> str:
         session_id, question, chain_input = self._validate_input(value)
