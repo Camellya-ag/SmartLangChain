@@ -84,7 +84,7 @@ class OpenAICompatibleChatModel(Runnable):
                 for event in _sse_data(response):
                     if event == "[DONE]":
                         if not finished:
-                            raise ValueError("Model stream ended without a completion reason")
+                            raise ModelResponseError("incomplete_stream")
                         return
                     try:
                         chunk = json.loads(event)
@@ -101,21 +101,30 @@ class OpenAICompatibleChatModel(Runnable):
                         if choice.get("index", 0) != 0 or finished:
                             raise ValueError
                         delta = choice["delta"]
-                        if not isinstance(delta, dict) or delta.get("tool_calls") or delta.get("refusal"):
+                        if not isinstance(delta, dict):
                             raise ValueError
+                        if delta.get("role") not in (None, "assistant"):
+                            raise ModelResponseError("unexpected_role")
+                        if delta.get("tool_calls"):
+                            raise ModelResponseError("tool_calls")
+                        if delta.get("refusal"):
+                            raise ModelResponseError("refusal")
                         content = delta.get("content")
                         if content is not None and not isinstance(content, str):
                             raise ValueError
                         reason = choice.get("finish_reason")
                         if reason is not None and reason != "stop":
-                            raise ValueError
+                            known = reason if reason in ("length", "content_filter", "tool_calls") else "unexpected_finish"
+                            raise ModelResponseError(known)
                         if reason == "stop":
                             finished = True
-                    except (KeyError, TypeError, ValueError) as exc:
-                        raise ValueError("Invalid or incomplete model stream") from exc
+                    except ModelResponseError:
+                        raise
+                    except (KeyError, TypeError, ValueError):
+                        raise ModelResponseError("invalid_response") from None
                     if content:
                         yield content
-                raise ValueError("Model stream ended before [DONE]")
+                raise ModelResponseError("incomplete_stream")
         except urllib.error.HTTPError as exc:
             raise_http_error(exc, "Model")
         except (urllib.error.URLError, TimeoutError) as exc:
@@ -129,8 +138,8 @@ def _sse_data(response) -> Iterator[str]:
     for raw_line in response:
         try:
             line = raw_line.decode("utf-8").rstrip("\r\n")
-        except UnicodeDecodeError as exc:
-            raise ValueError("Invalid UTF-8 in model stream") from exc
+        except UnicodeDecodeError:
+            raise ModelResponseError("invalid_response") from None
         if first:
             line = line.removeprefix("\ufeff")
             first = False

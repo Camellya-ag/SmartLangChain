@@ -508,7 +508,7 @@ python examples/basic_rag.py
 
 PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量。`base_url` 应指向服务的 API 前缀，适配器会追加 `/chat/completions`；文档和问题会发送至该服务。使用可信 HTTPS 端点，除本地服务外避免明文 HTTP。模型、工具模型和嵌入适配器把凭据设置为不随 Python 默认重定向处理转发的请求头；如服务重定向，应改用最终 API 地址，自定义 HTTP 处理器的行为需自行确认。不要提交密钥或 `.env` 文件。模型连接需自行提供可用服务；本项目不保证不同供应商的完整兼容性。
 
-普通聊天模型在服务明确返回截断、过滤或工具调用等非正常文本结束原因时抛出 `ModelResponseError`，不会将部分内容当成完整回答保存到会话记忆；`reason` 属性可用于区分已识别原因。为兼容部分服务，若非流式响应省略结束原因，仍会接受其文本，因此无法确认这类响应是否完整。工具调用应使用 `OpenAICompatibleToolModel`。
+普通聊天模型在服务明确返回截断、过滤或工具调用等非正常文本结束原因时抛出 `ModelResponseError`，不会将部分内容当成完整回答保存到会话记忆；`reason` 属性可用于区分已识别原因。同步流式响应也使用该异常，缺少正常结束标志时的原因为 `incomplete_stream`；异常发生前可能已有文本输出。为兼容部分服务，若非流式响应省略结束原因，仍会接受其文本，因此无法确认这类响应是否完整。工具调用应使用 `OpenAICompatibleToolModel`。
 
 聊天模型和工具模型可共享生成配置：
 

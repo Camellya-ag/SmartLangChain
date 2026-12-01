@@ -57,6 +57,47 @@ class ModelResponseTest(unittest.TestCase):
                 conversation.invoke({"session_id": "a", "question": "q"})
         self.assertEqual(store.get_messages("a"), [])
 
+    def test_stream_response_error_reasons_and_closed_transport(self):
+        cases = [({"delta": {}, "finish_reason": "length"}, "length"),
+                 ({"delta": {}, "finish_reason": "content_filter"}, "content_filter"),
+                 ({"delta": {"tool_calls": [{}]}, "finish_reason": None}, "tool_calls"),
+                 ({"delta": {"refusal": "secret"}, "finish_reason": None}, "refusal"),
+                 ({"delta": {"role": "user"}, "finish_reason": None}, "unexpected_role"),
+                 ({"delta": {}, "finish_reason": "private unknown"}, "unexpected_finish")]
+        for choice, expected in cases:
+            raw = b'data: ' + json.dumps({"choices": [choice]}).encode() + b'\n\ndata: [DONE]\n\n'
+            response_stream = io.BytesIO(raw)
+            with self.subTest(expected=expected), patch("urllib.request.urlopen", return_value=response_stream):
+                with self.assertRaises(ModelResponseError) as captured:
+                    list(self.model.stream("question"))
+                self.assertEqual(captured.exception.reason, expected)
+                self.assertNotIn("secret", str(captured.exception))
+                self.assertNotIn("private", str(captured.exception))
+                self.assertTrue(response_stream.closed)
+        for raw, expected in ((b'data: {invalid}\n\n', "invalid_response"),
+                              (b'\xff\n', "invalid_response"),
+                              (b'data: [DONE]\n\n', "incomplete_stream"),
+                              (b'data: {"choices": []}\n\n', "incomplete_stream")):
+            with self.subTest(raw=raw), patch("urllib.request.urlopen", return_value=io.BytesIO(raw)):
+                with self.assertRaises(ModelResponseError) as captured:
+                    list(self.model.stream("question"))
+                self.assertEqual(captured.exception.reason, expected)
+
+    def test_truncated_stream_does_not_save_partial_conversation(self):
+        prompt = ChatPromptTemplate([MessagesPlaceholder("history"), ("user", "{question}")])
+        store = InMemoryChatHistory()
+        conversation = RunnableWithMessageHistory(prompt | self.model, store)
+        partial = {"choices": [{"delta": {"content": "partial"}, "finish_reason": None}]}
+        truncated = {"choices": [{"delta": {}, "finish_reason": "length"}]}
+        raw = b''.join(b'data: ' + json.dumps(event).encode() + b'\n\n' for event in (partial, truncated))
+        with patch("urllib.request.urlopen", return_value=io.BytesIO(raw)):
+            stream = conversation.stream({"session_id": "a", "question": "q"})
+            self.assertEqual(next(stream), "partial")
+            with self.assertRaises(ModelResponseError) as captured:
+                next(stream)
+        self.assertEqual(captured.exception.reason, "length")
+        self.assertEqual(store.get_messages("a"), [])
+
 
 if __name__ == "__main__":
     unittest.main()
