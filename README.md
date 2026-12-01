@@ -52,7 +52,7 @@ python examples/basic_rag.py
 | 目标 | 示例 | 核心概念 |
 | --- | --- | --- |
 | 组合基础链 | `examples/basic_rag.py` | 文档切分、检索、提示词、模型和输出解析 |
-| 搭建带来源的问答 | `examples/retrieval_qa.py` | 向量索引、检索问答及来源文档 |
+| 搭建带来源的问答 | `examples/retrieval_qa.py` | 词项或向量检索、检索问答及来源文档 |
 | 保存多轮对话 | `examples/conversation.py` | 消息历史与会话隔离 |
 | 让模型调用工具 | `examples/tool_agent.py` | 工具注册、工具循环和执行策略 |
 | 学习异步和流式输出 | `examples/async_streaming_rag.py` | 异步事件、分块输出与记忆 |
@@ -620,7 +620,7 @@ print(store.as_retriever(k=1).invoke("怎样找到文档？"))
 python examples/retrieval_qa.py --real-model --directory ./my-docs --question "我的资料讲了什么？"
 ```
 
-`--directory` 可省略，默认读取 `examples/data`；目录会递归读取 UTF-8 编码的 `.txt` 和 `.md` 文件。示例每次运行都会重新嵌入资料并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时始终使用离线模型，即使环境变量已设置也不会发送网络请求；离线模型回答是固定文本。返回的来源是检索到的文档，不代表模型回答已核实。
+`--directory` 可省略，默认读取 `examples/data`；目录会递归读取 UTF-8 编码的 `.txt` 和 `.md` 文件。真实模型模式每次运行都会重新嵌入资料并发送问题，可能产生费用；两种模型需使用同一服务地址和密钥。省略 `--real-model` 时使用离线词项检索和固定提示，即使环境变量已设置也不会发送网络请求。示例会显示检索到的相对文件路径和片段；真实模型模式没有设置相似度阈值，来源可能相关性较低，模型回答也未经过核实。
 
 重复构建索引或检索时，可以给嵌入模型加上内存缓存：
 

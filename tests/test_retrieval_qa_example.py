@@ -45,6 +45,25 @@ class RetrievalQAExampleTest(unittest.TestCase):
         self.assertIn("模拟答案 [1]", output.getvalue())
         self.assertIn("用户资料：检索器查找文档", requests[-1][1]["messages"][0]["content"])
         self.assertIn("参考文件: guide.md", output.getvalue())
+        self.assertIn("参考片段: 用户资料：检索器查找文档。", output.getvalue())
+
+    def test_offline_custom_documents_and_empty_search(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory, "notes", "guide.md")
+            source.parent.mkdir()
+            source.write_text("提示模板将问题和上下文组合起来。", encoding="utf-8")
+            for question, expected in [("提示模板", "参考片段: 提示模板"),
+                                       ("???", "没有找到相关资料")]:
+                output = io.StringIO()
+                args = [str(EXAMPLE), "--directory", directory, "--question", question]
+                with self.subTest(question=question), patch.object(sys, "argv", args), \
+                        patch("urllib.request.urlopen") as send, contextlib.redirect_stdout(output):
+                    runpy.run_path(str(EXAMPLE), run_name="__main__")
+                send.assert_not_called()
+                self.assertIn(expected, output.getvalue())
+                if question == "提示模板":
+                    self.assertIn(str(Path("notes") / "guide.md"), output.getvalue())
+                    self.assertIn("离线演示", output.getvalue())
 
     def test_invalid_inputs_do_not_call_remote_service(self):
         with tempfile.TemporaryDirectory() as directory:

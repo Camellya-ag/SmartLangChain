@@ -2,7 +2,7 @@
 import argparse
 import os
 from pathlib import Path
-from smartlangchain import (DirectoryLoader, FakeChatModel, HashEmbeddings, InMemoryVectorStore,
+from smartlangchain import (DirectoryLoader, FakeChatModel, InMemoryRetriever, InMemoryVectorStore,
                             OpenAICompatibleChatModel, OpenAICompatibleEmbeddings, RetrievalQA,
                             TextSplitter)
 
@@ -36,19 +36,19 @@ def main():
                        "base_url": os.environ["SMARTLANGCHAIN_BASE_URL"]}
         embeddings = OpenAICompatibleEmbeddings(model=os.environ["SMARTLANGCHAIN_EMBEDDING_MODEL"], **credentials)
         model = OpenAICompatibleChatModel(model=os.environ["SMARTLANGCHAIN_MODEL"], **credentials)
-        min_score = None
+        store = InMemoryVectorStore(embeddings)
+        store.add_documents(chunks)
+        retriever = store.as_retriever(k=1)
     else:
-        embeddings = HashEmbeddings()
-        model = FakeChatModel("示例回答：检索器查找相关文档 [1]。")
-        min_score = 0.1
+        retriever = InMemoryRetriever(chunks, k=1)
+        model = FakeChatModel("离线演示：已检索到资料，接入真实模型后可生成回答。")
 
-    store = InMemoryVectorStore(embeddings)
-    store.add_documents(chunks)
-    qa = RetrievalQA(store.as_retriever(k=1, min_score=min_score), model)
+    qa = RetrievalQA(retriever, model)
     result = qa.invoke(args.question)
     print(result["answer"])
     for document in result["documents"]:
-        print("参考文件:", Path(document.metadata["source"]).name)
+        print("参考文件:", Path(document.metadata["source"]).relative_to(args.directory.resolve()))
+        print("参考片段:", document.text.strip())
 
 
 if __name__ == "__main__":
