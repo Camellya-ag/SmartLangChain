@@ -391,6 +391,8 @@ conversation.invoke({"session_id": "alice", "question": "刚才的结果是什�
 
 记忆仅保存用户问题和最终回答，**不保存中间工具请求和工具结果**；失败时不会添加对话轮次，但已发生的工具副作用仍存在。也可直接向 Agent 传入包含 `question` 和 `history`（用户、助手消息列表）的字典；系统提示只能通过 Agent 的 `system_prompt` 提供。完整离线演示见 `examples/tool_agent.py`。
 
+设置 `SMARTLANGCHAIN_API_KEY`、`SMARTLANGCHAIN_BASE_URL` 和 `SMARTLANGCHAIN_MODEL` 后，可用 `python examples/tool_agent.py --real-model` 体验兼容服务的工具调用及多轮对话。示例只注册整数加法工具，策略限制两个操作数的绝对值不超过 100；模型可能直接回答而不调用工具。省略 `--real-model` 时使用预设工具调用，不请求网络。真实请求会发送对话和工具描述，并可能产生费用。
+
 向量检索可用于 RAG 链，也可查看相似度分数：
 
 ```python

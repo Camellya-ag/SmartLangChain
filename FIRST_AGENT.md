@@ -48,4 +48,4 @@ print("最终回答:", agent.invoke("12 加 30 等于多少？"))
 
 `max_rounds=2` 限制模型最多调用两次；`max_tool_calls=1` 限制最多执行一次工具。本例中的模型始终返回预设调用，它不会理解问题或自行选择工具。真实模型可使用 `OpenAICompatibleToolModel`，具体配置见 [README](README.md)。
 
-接下来可阅读 [工具 Agent 示例](examples/tool_agent.py)，了解如何增加执行策略和对话历史；也可查看 [工具与 Agent 源码](ARCHITECTURE.md#阅读顺序)。
+接下来可阅读 [工具 Agent 示例](examples/tool_agent.py)，了解如何增加执行策略和对话历史；该示例也可通过 `--real-model` 显式连接兼容服务，配置见 [README](README.md)。也可查看 [工具与 Agent 源码](ARCHITECTURE.md#阅读顺序)。
