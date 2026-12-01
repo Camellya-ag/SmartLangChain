@@ -42,6 +42,17 @@ class MapReduceDocuments(Runnable):
         mapped = self.mapper.batch(self._documents(value))
         yield from self.reducer.stream(mapped)
 
+    async def astream(self, value: list[Document]) -> AsyncIterator[Any]:
+        mapped = await self.mapper.abatch(self._documents(value), max_concurrency=self.max_concurrency)
+        chunks = self.reducer.astream(mapped)
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
+
 
 class RetrievalQA(Runnable):
     """Retrieve documents, construct a grounded prompt, and return answer plus sources."""

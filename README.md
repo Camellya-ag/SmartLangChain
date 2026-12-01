@@ -61,6 +61,7 @@ python examples/hybrid_retrieval.py
 python examples/multi_query.py
 python examples/reranking.py
 python examples/map_reduce.py
+python examples/async_map_reduce.py
 python examples/csv_retrieval.py
 python examples/jsonlines_retrieval.py
 python examples/lazy_index.py
@@ -395,7 +396,7 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
 
-需要先处理各个文档片段、再汇总时，可以使用 `MapReduceDocuments(mapper, reducer)`：`mapper` 接收单个 `Document`，`reducer` 接收按输入顺序排列的映射结果列表。两者都可以是 Runnable 或同步函数；例如分段摘要后合并，见 `examples/map_reduce.py`。同步调用依次处理，`ainvoke` 按 `max_concurrency` 限制并发并保持结果顺序；映射失败会传播异常，且不调用汇总步骤。空文档列表会交给汇总器处理。`stream` 先完成全部映射，再流式输出汇总器的结果；该组件不会自动分块或限制汇总提示长度。
+需要先处理各个文档片段、再汇总时，可以使用 `MapReduceDocuments(mapper, reducer)`：`mapper` 接收单个 `Document`，`reducer` 接收按输入顺序排列的映射结果列表。两者都可以是 Runnable 或同步函数；例如分段摘要后合并，见 `examples/map_reduce.py`。同步调用依次处理，异步调用按 `max_concurrency` 限制并发并保持结果顺序；映射失败会传播异常，且不调用汇总步骤。空文档列表会交给汇总器处理。`stream` 和 `astream` 先完成全部映射，再分别透传汇总器的同步或异步流；异步提前退出时需要关闭流，示例见 `examples/async_map_reduce.py`。该组件不会自动分块或限制汇总提示长度。
 
 `CSVLoader` 将每条记录转换为一个文档，可选择正文列和元数据列：
 

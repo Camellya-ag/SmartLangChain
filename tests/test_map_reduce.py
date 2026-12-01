@@ -78,6 +78,57 @@ class MapReduceTest(unittest.IsolatedAsyncioTestCase):
         iterator.close()
         self.assertEqual(closed, [True])
 
+    async def test_async_stream_maps_in_order_and_closes_reducer(self):
+        closed = []
+        received = []
+
+        async def mapper(document):
+            if document.text == "first":
+                await asyncio.sleep(0.01)
+            return document.text.upper()
+
+        class Reducer(Runnable):
+            def invoke(self, value):
+                raise NotImplementedError
+
+            async def astream(self, value):
+                received.append(value)
+                try:
+                    for item in value:
+                        yield item
+                finally:
+                    closed.append(True)
+
+        chain = MapReduceDocuments(AsyncRunnableLambda(mapper), Reducer(), max_concurrency=2)
+        stream = chain.astream([Document("first"), Document("second")])
+        self.assertEqual(await anext(stream), "FIRST")
+        self.assertEqual(received, [["FIRST", "SECOND"]])
+        await stream.aclose()
+        self.assertEqual(closed, [True])
+        self.assertEqual([item async for item in chain.astream([])], [])
+        self.assertEqual(received[-1], [])
+
+    async def test_async_stream_mapping_failure_skips_reducer(self):
+        started, cancelled = asyncio.Event(), asyncio.Event()
+        reduced = []
+
+        async def mapper(document):
+            if document.text == "fail":
+                await started.wait()
+                raise ValueError("mapping failed")
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        chain = MapReduceDocuments(AsyncRunnableLambda(mapper), lambda values: reduced.append(values),
+                                   max_concurrency=2)
+        with self.assertRaisesRegex(ValueError, "mapping failed"):
+            _ = [item async for item in chain.astream([Document("wait"), Document("fail")])]
+        self.assertTrue(cancelled.is_set())
+        self.assertEqual(reduced, [])
+
 
 if __name__ == "__main__":
     unittest.main()
