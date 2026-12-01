@@ -39,6 +39,21 @@ git clone https://github.com/Camellya-ag/SmartLangChain.git
 cd SmartLangChain
 python -m pip install -e .
 python examples/basic_rag.py
+```
+
+默认示例无需 API 密钥或网络，使用固定回复展示文档检索与链式组合。建议按以下顺序学习：
+
+| 目标 | 示例 | 核心概念 |
+| --- | --- | --- |
+| 组合基础链 | `examples/basic_rag.py` | 文档切分、检索、提示词、模型和输出解析 |
+| 搭建带来源的问答 | `examples/retrieval_qa.py` | 向量索引、检索问答及来源文档 |
+| 保存多轮对话 | `examples/conversation.py` | 消息历史与会话隔离 |
+| 让模型调用工具 | `examples/tool_agent.py` | 工具注册、工具循环和执行策略 |
+| 学习异步和流式输出 | `examples/async_streaming_rag.py` | 异步事件、分块输出与记忆 |
+
+运行其他离线示例或测试：
+
+```bash
 python examples/conversation.py
 python examples/fake_sequence.py
 python examples/few_shot.py
@@ -649,7 +664,7 @@ model = OpenAICompatibleChatModel(
 
 ## 开发和贡献
 
-欢迎通过 Issue 讨论设计或提交 Pull Request。请先运行上述测试，补充必要测试并保持示例和文档一致。具体许可见 [LICENSE](LICENSE)。
+欢迎通过 Issue 讨论设计或提交 Pull Request。开发环境、测试命令和贡献约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，具体许可见 [LICENSE](LICENSE)。
 
 发布前可执行 `python scripts/verify_wheel.py`：脚本在临时目录构建 wheel，建立独立虚拟环境，验证从安装包导入并运行测试。构建隔离环境可能需要下载构建依赖；脚本不会发布到包仓库。
 
