@@ -1,6 +1,7 @@
 """Deterministic retrieval metrics for small, labelled datasets."""
 from collections.abc import Callable
 from dataclasses import dataclass
+import math
 from typing import Any
 
 from .core import Runnable, as_runnable
@@ -32,6 +33,8 @@ class RetrievalCaseResult:
     recall: float
     reciprocal_rank: float
     hit: bool
+    average_precision: float | None = None
+    ndcg: float | None = None
 
 
 @dataclass(frozen=True)
@@ -42,6 +45,8 @@ class RetrievalReport:
     recall: float
     mean_reciprocal_rank: float
     hit_rate: float
+    mean_average_precision: float | None = None
+    mean_ndcg: float | None = None
 
 
 def _source_id(document: Document) -> str:
@@ -80,16 +85,27 @@ class RetrievalEvaluator:
             ids.append(identity)
         hits = set(ids) & example.relevant_ids
         first_rank = next((rank for rank, identity in enumerate(ids, 1) if identity in example.relevant_ids), None)
+        seen_relevant = set()
+        precision_sum, dcg = 0.0, 0.0
+        for rank, identity in enumerate(ids, 1):
+            if identity in example.relevant_ids and identity not in seen_relevant:
+                seen_relevant.add(identity)
+                precision_sum += len(seen_relevant) / rank
+                dcg += 1 / math.log2(rank + 1)
+        ideal_dcg = sum(1 / math.log2(rank + 1) for rank in range(1, min(self.k, len(example.relevant_ids)) + 1))
         return RetrievalCaseResult(example.question, tuple(ids), example.relevant_ids,
                                    len(hits) / self.k, len(hits) / len(example.relevant_ids),
-                                   1 / first_rank if first_rank else 0.0, bool(hits))
+                                   1 / first_rank if first_rank else 0.0, bool(hits),
+                                   precision_sum / len(example.relevant_ids), dcg / ideal_dcg)
 
     def _report(self, cases: list[RetrievalCaseResult]) -> RetrievalReport:
         count = len(cases)
         return RetrievalReport(self.k, tuple(cases), sum(case.precision for case in cases) / count,
                                sum(case.recall for case in cases) / count,
                                sum(case.reciprocal_rank for case in cases) / count,
-                               sum(case.hit for case in cases) / count)
+                               sum(case.hit for case in cases) / count,
+                               sum(case.average_precision for case in cases) / count,
+                               sum(case.ndcg for case in cases) / count)
 
     def evaluate(self, examples: list[RetrievalExample]) -> RetrievalReport:
         self._examples(examples)

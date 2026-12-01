@@ -12,3 +12,5 @@ if __name__ == "__main__":
     print(f"Precision@{report.k}: {report.precision:.2f}")
     print(f"Recall@{report.k}: {report.recall:.2f}")
     print(f"MRR@{report.k}: {report.mean_reciprocal_rank:.2f}")
+    print(f"MAP@{report.k}: {report.mean_average_precision:.2f}")
+    print(f"NDCG@{report.k}: {report.mean_ndcg:.2f}")

@@ -430,10 +430,11 @@ from smartlangchain import RetrievalEvaluator, RetrievalExample
 cases = [RetrievalExample("检索文档", {"retrieval.md"}),
          RetrievalExample("提示模板", {"prompt.md"})]
 report = RetrievalEvaluator(hybrid, k=2).evaluate(cases)
-print(report.hit_rate, report.precision, report.recall, report.mean_reciprocal_rank)
+print(report.hit_rate, report.precision, report.recall, report.mean_reciprocal_rank,
+      report.mean_average_precision, report.mean_ndcg)
 ```
 
-默认以文档元数据中的 `source` 作为 ID，可通过 `document_id=` 指定其他字符串标识。评测只看前 `k` 条：Precision@k 的分母固定为 `k`，不足 `k` 条按未命中计算；Recall@k 是命中的不同相关 ID 占标注 ID 的比例；MRR@k 使用第一个相关结果的倒数排名；Hit@k 表示至少命中一条。重复 ID 占用排名但只计算一次命中；汇总值为各查询指标的算术平均。每条样例必须至少有一个相关 ID，检索失败或缺少 ID 会直接报错。小型演示集只能验证流程，不代表真实业务质量；也可使用 `aevaluate` 调用异步检索器。
+默认以文档元数据中的 `source` 作为 ID，可通过 `document_id=` 指定其他字符串标识。评测只看前 `k` 条：Precision@k 的分母固定为 `k`，不足 `k` 条按未命中计算；Recall@k 是命中的不同相关 ID 占标注 ID 的比例；MRR@k 使用第一个相关结果的倒数排名；Hit@k 表示至少命中一条。AP@k 将每个首次命中位置的 Precision 相加后除以标注相关 ID 总数，MAP@k 为各查询 AP 的平均值；NDCG@k 使用二值相关性，按排名折损，并以最多 `k` 个相关结果的理想排序归一化。重复 ID 占用排名但只计算一次命中；汇总值为各查询指标的算术平均。每条样例必须至少有一个相关 ID，检索失败或缺少 ID 会直接报错。小型演示集只能验证流程，不代表真实业务质量；也可使用 `aevaluate` 调用异步检索器。
 
 索引可以保存为本地 JSON 快照，并在后续启动时恢复，无需重新嵌入已保存文档：
 

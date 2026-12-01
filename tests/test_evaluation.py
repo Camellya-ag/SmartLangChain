@@ -1,4 +1,5 @@
 import unittest
+import math
 
 from smartlangchain import (AsyncRunnableLambda, Document, RetrievalEvaluator, RetrievalExample, RunnableLambda)
 
@@ -21,6 +22,22 @@ class EvaluationTest(unittest.TestCase):
         self.assertEqual(report.recall, 0.25)
         self.assertEqual(report.mean_reciprocal_rank, 0.25)
         self.assertEqual(report.hit_rate, 0.5)
+        self.assertEqual(first.average_precision, 0.25)
+        expected_ndcg = (1 / math.log2(3)) / (1 + 1 / math.log2(3))
+        self.assertAlmostEqual(first.ndcg, expected_ndcg)
+        self.assertEqual(second.average_precision, 0.0)
+        self.assertEqual(second.ndcg, 0.0)
+        self.assertEqual(report.mean_average_precision, 0.125)
+        self.assertAlmostEqual(report.mean_ndcg, expected_ndcg / 2)
+
+    def test_ranking_metrics_count_unique_hits_at_their_original_ranks(self):
+        documents = [Document(identity, {"source": identity}) for identity in ("x", "a", "a", "b")]
+        case = RetrievalEvaluator(lambda _: documents, k=4).evaluate([RetrievalExample("q", {"a", "b"})]).cases[0]
+        self.assertEqual(case.average_precision, (1 / 2 + 2 / 4) / 2)
+        expected_ndcg = (1 / math.log2(3) + 1 / math.log2(5)) / (1 + 1 / math.log2(3))
+        self.assertAlmostEqual(case.ndcg, expected_ndcg)
+        first_only = RetrievalEvaluator(lambda _: documents, k=1).evaluate([RetrievalExample("q", {"a", "b"})])
+        self.assertEqual((first_only.mean_average_precision, first_only.mean_ndcg), (0.0, 0.0))
 
     def test_custom_ids_and_less_than_k(self):
         retriever = RunnableLambda(lambda _: [Document("text", {"id": "a"})])
@@ -54,6 +71,8 @@ class AsyncEvaluationTest(unittest.IsolatedAsyncioTestCase):
             [RetrievalExample("a", {"a"}), RetrievalExample("b", {"a"})])
         self.assertEqual(report.hit_rate, 0.5)
         self.assertEqual(report.mean_reciprocal_rank, 0.5)
+        self.assertEqual(report.mean_average_precision, 0.5)
+        self.assertEqual(report.mean_ndcg, 0.5)
 
 
 if __name__ == "__main__":
