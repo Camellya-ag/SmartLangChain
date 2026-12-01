@@ -114,7 +114,7 @@ class InMemoryVectorStore:
         self._dimensions: int | None = None
         self._entries: list[tuple[Document, tuple[float, ...]]] = []
 
-    def _prepare_documents(self, documents: list[Document], *, source: str | None = None):
+    def _prepare_documents(self, documents: list[Document]):
         if not isinstance(documents, list) or not all(isinstance(doc, Document) for doc in documents):
             raise TypeError("documents must be a list of Document objects")
         if not documents:
@@ -122,9 +122,6 @@ class InMemoryVectorStore:
         snapshots = deepcopy(documents)
         if any(not isinstance(doc.text, str) for doc in snapshots):
             raise TypeError("Document text must be a string")
-        if source is not None and any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source
-                                      for doc in snapshots):
-            raise ValueError("every document must have metadata source matching the requested source")
         vectors = self.embeddings.embed_documents([doc.text for doc in snapshots])
         if not isinstance(vectors, (list, tuple)) or len(vectors) != len(snapshots):
             raise ValueError("Embedding provider must return one vector per document")
@@ -146,21 +143,44 @@ class InMemoryVectorStore:
         """Prepare new chunks before replacing all chunks of one source in memory."""
         if not isinstance(source, str) or not source.strip():
             raise ValueError("source must be a nonempty string")
-        if not isinstance(documents, list) or not documents:
-            raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
-        pending, dimensions = self._prepare_documents(documents, source=source)
+        return self.replace_sources({source: documents})[source]
+
+    def replace_sources(self, replacements: Mapping[str, list[Document]]) -> dict[str, int]:
+        """Replace multiple sources after all new chunks have been embedded successfully."""
+        if not isinstance(replacements, Mapping):
+            raise TypeError("replacements must be a mapping of sources to document lists")
+        batches = {}
+        flattened = []
+        for source, documents in replacements.items():
+            if not isinstance(source, str) or not source.strip():
+                raise ValueError("source must be a nonempty string")
+            if not isinstance(documents, list) or not documents:
+                raise ValueError("documents must be a nonempty list; use delete_sources to remove a source")
+            if not all(isinstance(doc, Document) for doc in documents):
+                raise TypeError("documents must be a list of Document objects")
+            if any(not isinstance(doc.metadata, dict) or doc.metadata.get("source") != source for doc in documents):
+                raise ValueError("every document must have metadata source matching the requested source")
+            batches[source] = len(documents)
+            flattened.extend(documents)
+        pending, dimensions = self._prepare_documents(flattened)
+        by_source = {}
+        offset = 0
+        for source, count in batches.items():
+            by_source[source] = pending[offset:offset + count]
+            offset += count
         entries = []
-        removed = 0
+        removed = {source: 0 for source in batches}
         for document, vector in self._entries:
             document_source = document.metadata.get("source") if isinstance(document.metadata, dict) else None
-            if isinstance(document_source, str) and document_source == source:
-                if removed == 0:
-                    entries.extend(pending)
-                removed += 1
+            if isinstance(document_source, str) and document_source in by_source:
+                if removed[document_source] == 0:
+                    entries.extend(by_source[document_source])
+                removed[document_source] += 1
             else:
                 entries.append((document, vector))
-        if removed == 0:
-            entries.extend(pending)
+        for source in batches:
+            if removed[source] == 0:
+                entries.extend(by_source[source])
         self._entries, self._dimensions = entries, dimensions
         return removed
 

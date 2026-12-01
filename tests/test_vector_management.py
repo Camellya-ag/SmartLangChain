@@ -95,6 +95,39 @@ class VectorManagementTest(unittest.TestCase):
                     self.store.replace_source("two", bad)
         self.assertEqual(self.store.as_retriever(k=10).invoke("q"), before)
 
+    def test_replace_multiple_sources_as_one_batch_and_save(self):
+        replacements = {"two": [Document("new two", {"source": "two"})],
+                        "one": [Document("new one", {"source": "one"})],
+                        "four": [Document("new four", {"source": "four"})]}
+        with patch.object(self.embedding, "embed_documents", wraps=self.embedding.embed_documents) as embed:
+            self.assertEqual(self.store.replace_sources(replacements), {"two": 2, "one": 1, "four": 0})
+            embed.assert_called_once_with(["new two", "new one", "new four"])
+        replacements["one"][0].text = "mutated"
+        result = self.store.as_retriever(k=10).invoke("q")
+        self.assertEqual([doc.text for doc in result], ["new one", "new two", "second", "new four"])
+        self.assertEqual(self.store.replace_sources({}), {})
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "index.json"
+            self.store.save_local(path, embedding_id="fixed")
+            restored = InMemoryVectorStore.load_local(path, self.embedding, embedding_id="fixed")
+            self.assertEqual(restored.as_retriever(k=10).invoke("q"), result)
+
+    def test_failed_multiple_replacements_leave_all_sources_unchanged(self):
+        before = self.store.as_retriever(k=10).invoke("q")
+        replacements = {"one": [Document("new one", {"source": "one"})],
+                        "two": [Document("new two", {"source": "two"})]}
+        with patch.object(self.embedding, "embed_documents", return_value=[[1, 0], [0, 0]]):
+            with self.assertRaises(ValueError):
+                self.store.replace_sources(replacements)
+        with patch.object(self.embedding, "embed_documents", side_effect=AssertionError("must not call")):
+            for bad in ({"one": replacements["one"], "two": []},
+                        {"one": replacements["one"], "two": [Document("bad", {"source": "wrong"})]},
+                        {"one": replacements["one"], "two": ["bad"]},
+                        {"": replacements["one"]}):
+                with self.subTest(bad=bad), self.assertRaises((TypeError, ValueError)):
+                    self.store.replace_sources(bad)
+        self.assertEqual(self.store.as_retriever(k=10).invoke("q"), before)
+
 
 if __name__ == "__main__":
     unittest.main()
