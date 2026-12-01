@@ -65,7 +65,8 @@ class Tool(Runnable):
         for name, argument in bound.arguments.items():
             if not _matches_type(argument, self._types[name]):
                 raise TypeError(f"Argument {name!r} must be {self._types[name].__name__}")
-        return arguments
+        bound.apply_defaults()
+        return dict(bound.arguments)
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
         return self.function(**self.validate_arguments(value))
@@ -86,7 +87,7 @@ class ToolRegistry(Runnable):
     def schemas(self) -> list[dict[str, Any]]:
         return [tool.to_schema() for tool in self._tools.values()]
 
-    def validate(self, value: Mapping[str, Any]) -> None:
+    def prepare(self, value: Mapping[str, Any]) -> dict[str, Any]:
         if not isinstance(value, Mapping):
             raise TypeError("Tool call must be a mapping")
         if set(value) != {"name", "arguments"}:
@@ -96,8 +97,11 @@ class ToolRegistry(Runnable):
             raise TypeError("Tool name must be a string")
         if name not in self._tools:
             raise ValueError(f"Unknown tool: {name}")
-        self._tools[name].validate_arguments(value["arguments"])
+        return {"name": name, "arguments": self._tools[name].validate_arguments(value["arguments"])}
+
+    def validate(self, value: Mapping[str, Any]) -> None:
+        self.prepare(value)
 
     def invoke(self, value: Mapping[str, Any]) -> Any:
-        self.validate(value)
-        return self._tools[value["name"]].invoke(value["arguments"])
+        prepared = self.prepare(value)
+        return self._tools[prepared["name"]].invoke(prepared["arguments"])

@@ -16,7 +16,9 @@ class DemoModel(ToolCallingModel):
 
 
 if __name__ == "__main__":
-    agent = ToolAgent(DemoModel(), ToolRegistry([Tool(add)]))
+    # A local policy approves only the registered arithmetic tool.
+    agent = ToolAgent(DemoModel(), ToolRegistry([Tool(add)]),
+                      tool_policy=lambda calls: all(call.name == "add" for call in calls))
     conversation = RunnableWithMessageHistory(agent, InMemoryChatHistory(), max_turns=3)
     print(conversation.invoke({"session_id": "demo", "question": "12 加 30 等于多少？"}))
     print(conversation.invoke({"session_id": "demo", "question": "再算一次"}))

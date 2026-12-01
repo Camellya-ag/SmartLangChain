@@ -1,11 +1,13 @@
 """Minimal, bounded chat tool-calling loop."""
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+import inspect
 import json
 import urllib.error
 import urllib.request
 from typing import Any
+from types import MappingProxyType
 
 from .core import Runnable
 from .messages import Message
@@ -21,6 +23,18 @@ class ToolCall:
     def __post_init__(self):
         if not all(isinstance(value, str) and value for value in (self.id, self.name, self.arguments)):
             raise ValueError("Tool call id, name and JSON arguments must be nonempty strings")
+
+
+@dataclass(frozen=True)
+class ToolExecutionRequest:
+    """Validated call exposed to a policy, including explicit default values."""
+    id: str
+    name: str
+    arguments: Mapping[str, Any]
+
+
+class ToolExecutionDenied(PermissionError):
+    """The caller's execution policy denied a batch of tool requests."""
 
 
 @dataclass(frozen=True)
@@ -109,7 +123,8 @@ class ToolAgent(Runnable):
     """Execute registered tools until a final answer or a configured limit."""
 
     def __init__(self, model: ToolCallingModel, tools: ToolRegistry, *, max_rounds: int = 5,
-                 max_tool_calls: int = 10, system_prompt: str | None = None):
+                 max_tool_calls: int = 10, system_prompt: str | None = None,
+                 tool_policy: Callable[[tuple[ToolExecutionRequest, ...]], bool] | None = None):
         if not isinstance(model, ToolCallingModel) or not isinstance(tools, ToolRegistry):
             raise TypeError("model and tools must be a ToolCallingModel and ToolRegistry")
         for limit in (max_rounds, max_tool_calls):
@@ -117,8 +132,11 @@ class ToolAgent(Runnable):
                 raise ValueError("Limits must be positive integers")
         if system_prompt is not None and not isinstance(system_prompt, str):
             raise TypeError("system_prompt must be a string or None")
+        if tool_policy is not None and (not callable(tool_policy) or inspect.iscoroutinefunction(tool_policy)):
+            raise TypeError("tool_policy must be a synchronous callable or None")
         self.model, self.tools = model, tools
         self.max_rounds, self.max_tool_calls, self.system_prompt = max_rounds, max_tool_calls, system_prompt
+        self.tool_policy = tool_policy
 
     def invoke(self, value: str | Mapping[str, Any]) -> str:
         if isinstance(value, str):
@@ -156,9 +174,18 @@ class ToolAgent(Runnable):
                     raise ValueError("Duplicate tool call id")
                 seen_ids.add(call.id)
                 arguments = json.loads(call.arguments, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
-                request = {"name": call.name, "arguments": arguments}
-                self.tools.validate(request)
+                request = self.tools.prepare({"name": call.name, "arguments": arguments})
                 prepared.append((call, request))
+            if self.tool_policy is not None:
+                requests = tuple(ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
+                                 for call, request in prepared)
+                decision = self.tool_policy(requests)
+                if type(decision) is not bool:
+                    if inspect.iscoroutine(decision):
+                        decision.close()
+                    raise TypeError("tool_policy must return a bool")
+                if not decision:
+                    raise ToolExecutionDenied("Tool execution denied by policy")
             messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
                 {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
                 for call, _ in prepared]})

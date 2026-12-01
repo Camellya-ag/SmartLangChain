@@ -160,7 +160,19 @@ agent = ToolAgent(model, registry, max_rounds=5, max_tool_calls=10)
 print(agent.invoke("2 加 3 等于多少？"))
 ```
 
-模型生成工具调用后，Agent 会校验同一批次的名称与参数，再顺序执行已注册工具并把结果发回模型。`max_rounds` 限制模型请求次数，`max_tool_calls` 限制工具调用总数；最后一轮如果仍要求工具调用会直接报错。工具函数异常或返回结果无法序列化时会中止，已执行的工具副作用不会回滚，也不会自动重试。**调用 Agent 即允许其自动执行注册工具**：只注册可信、适合自动执行的工具；如需审批、隔离或权限控制，需由调用方实现。真实服务兼容性需自行验证。
+模型生成工具调用后，Agent 会校验同一批次的名称与参数，再顺序执行已注册工具并把结果发回模型。`max_rounds` 限制模型请求次数，`max_tool_calls` 限制工具调用总数；最后一轮如果仍要求工具调用会直接报错。工具函数异常或返回结果无法序列化时会中止，已执行的工具副作用不会回滚，也不会自动重试。默认情况下 **调用 Agent 即允许其自动执行注册工具**，只注册可信、适合自动执行的工具；真实服务兼容性需自行验证。
+
+需要限制执行时，可传入同步 `tool_policy` 回调：
+
+```python
+def allow_small_additions(calls):
+    return all(call.name == "add" and abs(call.arguments["a"]) <= 100
+               and abs(call.arguments["b"]) <= 100 for call in calls)
+
+agent = ToolAgent(model, registry, tool_policy=allow_small_additions)
+```
+
+回调在整批工具名称和参数验证完成后、任何工具执行前被调用一次；收到只读参数（包含函数的默认值），必须明确返回 `True` 才会执行整批，返回 `False` 会抛出 `ToolExecutionDenied`。非布尔结果或回调异常会中止执行。此接口提供同步程序决策，不提供可恢复的人工审批或沙箱；先前批次已经发生的副作用不会回滚。异步调用 Agent 时，该同步回调也在线程中运行。
 
 Agent 可使用现有会话记忆包装器保存多轮对话：
 

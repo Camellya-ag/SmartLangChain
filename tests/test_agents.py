@@ -5,7 +5,8 @@ from copy import deepcopy
 from unittest.mock import patch
 
 from smartlangchain import (AssistantTurn, InMemoryChatHistory, Message, OpenAICompatibleToolModel,
-                            RunnableWithMessageHistory, Tool, ToolAgent, ToolCall, ToolCallingModel, ToolRegistry)
+                            RunnableWithMessageHistory, Tool, ToolAgent, ToolCall, ToolCallingModel,
+                            ToolExecutionDenied, ToolRegistry)
 
 
 class ScriptedModel(ToolCallingModel):
@@ -118,6 +119,42 @@ class AgentTest(unittest.TestCase):
             chat.invoke({"session_id": "a", "question": "2+3?"})
         self.assertEqual(self.calls, [(2, 3)])
         self.assertEqual(store.get_messages("a"), [])
+
+    def test_policy_receives_validated_immutable_defaults_and_allows_batch(self):
+        def scaled(a: int, multiplier: int = 2) -> int:
+            self.calls.append((a, multiplier))
+            return a * multiplier
+
+        seen = []
+
+        def policy(requests):
+            seen.extend(requests)
+            with self.assertRaises(TypeError):
+                requests[0].arguments["a"] = 999
+            return all(request.arguments["a"] < 10 for request in requests)
+
+        model = ScriptedModel([AssistantTurn(None, (ToolCall("1", "scaled", '{"a":3}'),)), AssistantTurn("6")])
+        agent = ToolAgent(model, ToolRegistry([Tool(scaled)]), tool_policy=policy)
+        self.assertEqual(agent.invoke("x"), "6")
+        self.assertEqual((seen[0].id, seen[0].name, dict(seen[0].arguments)), ("1", "scaled", {"a": 3, "multiplier": 2}))
+        self.assertEqual(self.calls, [(3, 2)])
+
+    def test_policy_denial_or_invalid_result_runs_no_tools(self):
+        calls = (ToolCall("1", "add", '{"a":1,"b":2}'), ToolCall("2", "add", '{"a":3,"b":4}'))
+        for decision, error in [(False, ToolExecutionDenied), (None, TypeError), (1, TypeError)]:
+            model = ScriptedModel([AssistantTurn(None, calls)])
+            with self.subTest(decision=decision), self.assertRaises(error):
+                ToolAgent(model, self.registry, tool_policy=lambda _: decision).invoke("x")
+            self.assertEqual(self.calls, [])
+
+    def test_policy_not_called_for_invalid_tool_batch(self):
+        seen = []
+        calls = (ToolCall("1", "add", '{"a":1,"b":2}'), ToolCall("2", "bad", "{}"))
+        model = ScriptedModel([AssistantTurn(None, calls)])
+        with self.assertRaises(ValueError):
+            ToolAgent(model, self.registry, tool_policy=lambda batch: seen.append(batch) or True).invoke("x")
+        self.assertEqual(seen, [])
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

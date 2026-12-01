@@ -1,6 +1,7 @@
 """Small composable building blocks for LLM applications."""
 
-from .agents import AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCall, ToolCallingModel
+from .agents import (AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCall, ToolCallingModel,
+                     ToolExecutionDenied, ToolExecutionRequest)
 from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
@@ -21,4 +22,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "AsyncRunnableLambda", "AssistantTurn",
-           "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent"]
+           "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
+           "ToolExecutionRequest"]
