@@ -23,6 +23,7 @@
 - **ToolAgent**：有模型调用轮数和工具调用次数限制的基本工具循环，支持兼容 Chat Completions 的模型接口。
 - **TracedRunnable**：可选的执行生命周期事件，覆盖同步、异步和同步流式调用。
 - **RetrievalQA / ConversationalRetrievalQA**：组合检索器、提示词和模型，支持返回参考文档与多轮追问改写。
+- **MapReduceDocuments**：逐篇处理文档，再将结果汇总，支持受限并发的异步映射。
 
 这是教学性质的最小实现：同步命名分支顺序执行；内置哈希向量只反映词项而非语义；Agent 是基础工具循环，当前没有流式工具调用或人工审批机制。不要把检索到的内容当成可信指令，生产使用前应自行处理鉴权、数据隔离和模型输出验证。
 
@@ -49,6 +50,7 @@ python examples/retrieval_qa.py
 python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
 python examples/multi_query.py
+python examples/map_reduce.py
 python examples/csv_retrieval.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
@@ -305,6 +307,8 @@ for doc in store.as_retriever(k=2).invoke("查询内容"):
 ```
 
 加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
+
+需要先处理各个文档片段、再汇总时，可以使用 `MapReduceDocuments(mapper, reducer)`：`mapper` 接收单个 `Document`，`reducer` 接收按输入顺序排列的映射结果列表。两者都可以是 Runnable 或同步函数；例如分段摘要后合并，见 `examples/map_reduce.py`。同步调用依次处理，`ainvoke` 按 `max_concurrency` 限制并发并保持结果顺序；映射失败会传播异常，且不调用汇总步骤。空文档列表会交给汇总器处理。`stream` 先完成全部映射，再流式输出汇总器的结果；该组件不会自动分块或限制汇总提示长度。
 
 `CSVLoader` 将每条记录转换为一个文档，可选择正文列和元数据列：
 

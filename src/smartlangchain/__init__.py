@@ -2,7 +2,7 @@
 
 from .agents import (AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCall, ToolCallingModel,
                      ToolExecutionDenied, ToolExecutionRequest)
-from .chains import ConversationalRetrievalQA, RetrievalQA
+from .chains import ConversationalRetrievalQA, MapReduceDocuments, RetrievalQA
 from .core import (AsyncRunnableLambda, Chain, Runnable, RunnableAssign, RunnableBranch, RunnableLambda,
                    RunnableParallel, RunnablePassthrough)
 from .documents import BoundaryTextSplitter, Document, TextSplitter
@@ -33,7 +33,7 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
            "DocumentLoader", "TextLoader", "DirectoryLoader", "CSVLoader", "AsyncRunnableLambda", "AssistantTurn",
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
-           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
+           "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA", "MapReduceDocuments",
            "EnsembleRetriever", "BM25Retriever", "MultiQueryRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry", "RunnableWithFallbacks",
