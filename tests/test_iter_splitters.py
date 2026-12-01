@@ -52,6 +52,21 @@ class IncrementalSplitterTest(unittest.TestCase):
                     next(chunks)
                 self.assertTrue(file.closed)
 
+    def test_invalid_document_closes_upstream(self):
+        for splitter in (TextSplitter(4, 1), BoundaryTextSplitter(4, 1)):
+            for value in ("not a document", Document(["not text"]), Document("text", None)):
+                closed = []
+
+                def source():
+                    try:
+                        yield value
+                    finally:
+                        closed.append(True)
+
+                with self.subTest(splitter=type(splitter).__name__, value=value), self.assertRaises(TypeError):
+                    list(splitter.iter_split_documents(source()))
+                self.assertEqual(closed, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

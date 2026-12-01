@@ -12,6 +12,12 @@ class Document:
 
 
 def _base_offset(document: Document) -> int:
+    if not isinstance(document, Document):
+        raise TypeError("splitter expects Document objects")
+    if not isinstance(document.text, str):
+        raise TypeError("Document text must be a string")
+    if not isinstance(document.metadata, dict):
+        raise TypeError("Document metadata must be a dict")
     offset = document.metadata.get("start", 0)
     if type(offset) is not int or offset < 0:
         raise ValueError("Document metadata start must be a nonnegative integer")

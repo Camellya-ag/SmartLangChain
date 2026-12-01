@@ -440,7 +440,7 @@ CSV 必须包含唯一且非空的表头，每条记录的字段数须与表头�
 
 加载器也提供 `lazy_load()` 迭代器。CSV 和 JSON Lines 按记录读取，目录加载器按文件读取，`TextLoader` 仍一次读取整个文件；自定义加载器未重写时会回退到 `load()`。提前退出时应关闭迭代器，例如 `with closing(loader.lazy_load()) as documents:`（先从 `contextlib` 导入 `closing`）。逐条读取可能在已处理部分记录后才遇到错误，应用需处理已产生的索引写入等副作用；`load()` 则仍返回完整列表或抛出异常。
 
-两种切分器也提供 `iter_split_documents(documents)`，可以直接接收加载器迭代器并逐个生成分块，提前关闭时会关闭上游迭代器；`split_documents` 仍返回列表。配合小批量 `add_documents` 可减少构建过程中的临时内存，示例见 `examples/lazy_index.py`。内存索引本身仍会保留全部已添加的分块；如果后续批次失败，先前已写入的批次不会回滚。
+两种切分器也提供 `iter_split_documents(documents)`，可以直接接收加载器迭代器并逐个生成分块，提前关闭时会关闭上游迭代器；`split_documents` 仍返回列表。每项必须是文本为字符串、元数据为字典的 `Document`，无效项会在切分时抛出 `TypeError`。配合小批量 `add_documents` 可减少构建过程中的临时内存，示例见 `examples/lazy_index.py`。内存索引本身仍会保留全部已添加的分块；如果后续批次失败，先前已写入的批次不会回滚。
 
 `BoundaryTextSplitter` 在最大字符数内依次优先查找段落、换行、中文句号及其他指定分隔符，找不到合适位置时按字符数截断。分隔符保留在分块中，重叠长度按字符计算，`start` 可用于定位原文；`separators=(...)` 可自定义边界优先级。它不是分词器或语义切分器；如需固定长度，仍可使用 `TextSplitter`。
 
