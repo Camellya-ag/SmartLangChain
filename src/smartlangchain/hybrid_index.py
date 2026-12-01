@@ -18,9 +18,9 @@ class InMemoryHybridIndex(Runnable):
         documents = deepcopy(documents)
         lexical = BM25Retriever(documents, k=candidate_k, where=where)
         store = InMemoryVectorStore(embeddings)
-        store.add_documents(documents)
         vector = store.as_retriever(k=candidate_k, min_score=min_score, where=where)
         ensemble = EnsembleRetriever([lexical, vector], k=k, weights=weights)
+        store.add_documents(documents)
         self._state = (lexical, store, vector, ensemble)
 
     @staticmethod

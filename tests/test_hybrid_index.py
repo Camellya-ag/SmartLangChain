@@ -15,6 +15,15 @@ class FixedEmbeddings(Embeddings):
 
 
 class HybridIndexTest(unittest.IsolatedAsyncioTestCase):
+    async def test_invalid_options_do_not_call_embedding_service(self):
+        embeddings = FixedEmbeddings()
+        invalid_options = [{"k": 0}, {"weights": [0, 0]}, {"min_score": 2}, {"candidate_k": 0}]
+        with patch.object(embeddings, "embed_documents", wraps=embeddings.embed_documents) as embed:
+            for options in invalid_options:
+                with self.subTest(options=options), self.assertRaises(ValueError):
+                    InMemoryHybridIndex([Document("资料")], embeddings, **options)
+            embed.assert_not_called()
+
     async def test_replace_delete_and_filter(self):
         documents = [Document("apple old", {"source": "a", "group": "public"}),
                      Document("apple other", {"source": "b", "group": "private"})]
