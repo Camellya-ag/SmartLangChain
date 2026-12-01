@@ -10,7 +10,7 @@
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
-- **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦检索。
+- **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
 - **EnsembleRetriever**：按加权倒数排名融合多个检索器的结果。
 - **RetrievalEvaluator**：使用标注文档 ID 的查询集计算检索指标。
 - **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
@@ -347,9 +347,9 @@ removed = store.replace_source("/data/guide.md", new_chunks)  # 返回替换掉�
 可使用加权倒数排名融合（RRF）组合不同检索器，无需让它们提供相同尺度的分数：
 
 ```python
-from smartlangchain import EnsembleRetriever, InMemoryRetriever
+from smartlangchain import BM25Retriever, EnsembleRetriever
 
-lexical = InMemoryRetriever(chunks, k=4)
+lexical = BM25Retriever(chunks, k=4, k1=1.5, b=0.75)
 vector = store.as_retriever(k=4, min_score=0.1)
 hybrid = EnsembleRetriever([lexical, vector], weights=[1, 1], k=4)
 documents = hybrid.invoke("检索文档")
@@ -358,6 +358,8 @@ documents = hybrid.invoke("检索文档")
 融合只考虑各结果的名次，按 `weight / (rank_constant + rank)` 累加；同一检索器的重复项只计一次，权重为零的检索器不会调用。默认依据文本、`source` 和 `start` 去重，保留首次出现的文档；其他元数据不参与判重，可用 `key=` 提供返回可哈希标识的函数。异步调用会并发运行各检索器，应用需保证共享组件线程安全。内置哈希向量仍是词项演示，不等同于语义向量；接入真实嵌入模型后，融合才能利用其语义信号。离线示例见 `examples/hybrid_retrieval.py`。
 
 `InMemoryRetriever` 在建索引时复制文档，返回结果和 `documents`、`vectors` 属性也都是副本，避免外部修改导致索引与文本不一致。使用 `add_documents([...])` 增量添加文档；若需要修改或删除现有文档，请重建检索器。当前内存检索器不支持并发读写。
+
+`BM25Retriever` 使用 BM25 Okapi 词项评分：`k1` 控制词频饱和，`b` 控制文档长度归一化（范围 0 到 1），只返回匹配词项的文档；重复查询词只计一次，同分按索引顺序返回。它与 `InMemoryRetriever` 使用相同的简单分词：英文按字母数字序列切分，中文按单字切分；不进行中文分词、同义词扩展或语义检索。它同样支持增量添加和异步调用，适合小型内存数据集，每次查询会重新计算统计量。
 
 检索质量可以使用人工标注的查询集进行评估：
 

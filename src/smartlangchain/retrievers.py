@@ -70,6 +70,54 @@ class InMemoryRetriever(Runnable):
         return [deepcopy(self._documents[index]) for _, index in ranked[:self.k]]
 
 
+class BM25Retriever(InMemoryRetriever):
+    """Small in-memory BM25 Okapi retriever using the built-in lexical tokenizer."""
+
+    def __init__(self, documents: list[Document], k: int = 4, *, k1: float = 1.5, b: float = 0.75):
+        for name, value in (("k1", k1), ("b", b)):
+            if isinstance(value, bool) or not isinstance(value, Real):
+                raise ValueError(f"{name} must be a finite number")
+            try:
+                number = float(value)
+            except OverflowError as exc:
+                raise ValueError(f"{name} must be a finite number") from exc
+            if not math.isfinite(number) or (name == "k1" and number <= 0) or (name == "b" and not 0 <= number <= 1):
+                raise ValueError(f"invalid {name}")
+            setattr(self, name, number)
+        super().__init__(documents, k)
+
+    def invoke(self, value: str) -> list[Document]:
+        if not isinstance(value, str):
+            raise TypeError("BM25Retriever expects a string query")
+        terms = set(_tokens(value))
+        if not terms or not self._vectors:
+            return []
+        lengths = [sum(vector.values()) for vector in self._vectors]
+        average_length = sum(lengths) / len(lengths)
+        if not average_length:
+            return []
+        count = len(self._vectors)
+        frequencies = Counter(term for vector in self._vectors for term in vector if term in terms)
+        idf = {term: math.log1p((count - frequency + 0.5) / (frequency + 0.5))
+               for term, frequency in frequencies.items()}
+        ranked = []
+        for index, (vector, length) in enumerate(zip(self._vectors, lengths)):
+            norm = 1 - self.b + self.b * length / average_length
+            score = 0.0
+            for term, term_idf in idf.items():
+                frequency = vector.get(term, 0)
+                if frequency:
+                    if self.k1 >= 1:
+                        saturation = frequency * (1 + 1 / self.k1) / (frequency / self.k1 + norm)
+                    else:
+                        saturation = frequency * (1 + self.k1) / (frequency + self.k1 * norm)
+                    score += term_idf * saturation
+            if score > 0:
+                ranked.append((score, index))
+        ranked.sort(key=lambda item: (-item[0], item[1]))
+        return [deepcopy(self._documents[index]) for _, index in ranked[:self.k]]
+
+
 def _default_document_key(document: Document) -> Hashable:
     """Group identical text from the same source and character offset."""
     if not isinstance(document.metadata, dict):
