@@ -9,6 +9,7 @@
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
+- **TextLoader / DirectoryLoader**：读取本地文本与 Markdown，保留来源路径供检索结果引用。
 - **Embeddings / InMemoryVectorStore**：可替换的向量化接口、兼容 Embeddings API 的 HTTP 适配器、内存余弦检索和离线哈希示例。
 - **ChatHistoryStore / RunnableWithMessageHistory**：使用进程内或 SQLite 存储按会话保存已完成的对话轮次，并向聊天提示注入历史。
 - **Tool / ToolRegistry**：把带类型标注的函数封装为可验证参数的工具，生成函数描述并显式分发调用。
@@ -27,6 +28,7 @@ python examples/basic_rag.py
 python examples/conversation.py
 python examples/tools.py
 python examples/vector_rag.py
+python examples/local_documents.py
 python -m unittest discover -s tests -v
 ```
 
@@ -113,6 +115,21 @@ print(store.similarity_search_with_score("检索文档", k=2))
 retriever = store.as_retriever(k=1, min_score=0.1)
 print(retriever.invoke("检索文档"))
 ```
+
+可将本地文件加载、切分后加入索引：
+
+```python
+from smartlangchain import DirectoryLoader, HashEmbeddings, InMemoryVectorStore, TextSplitter
+
+documents = DirectoryLoader("./my-documents").load()  # 递归加载 .txt 和 .md
+chunks = TextSplitter(chunk_size=500, chunk_overlap=50).split_documents(documents)
+store = InMemoryVectorStore(HashEmbeddings())
+store.add_documents(chunks)
+for doc in store.as_retriever(k=2).invoke("查询内容"):
+    print(doc.metadata["source"], doc.metadata["start"], doc.text)
+```
+
+加载器默认使用 UTF-8 严格解码；`TextLoader` 加载单文件，`DirectoryLoader` 按文件名排序、默认递归遍历并忽略目录中的符号链接，支持通过 `extensions` 和 `recursive` 调整范围。读取和解码错误会直接抛出，不会静默跳过。`source` 是本机绝对路径，`start` 是切分后的字符偏移；分享检索结果前请按需移除本机路径。PDF、Word 等二进制文件需要自行转换为文本或编写自定义加载器。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引只保存在内存，使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 

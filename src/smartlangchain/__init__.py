@@ -3,6 +3,7 @@
 from .core import Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
+from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
 from .models import FakeChatModel, OpenAICompatibleChatModel
@@ -17,4 +18,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "ToolRegistry",
-           "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever"]
+           "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever",
+           "DocumentLoader", "TextLoader", "DirectoryLoader"]
