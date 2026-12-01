@@ -1,7 +1,7 @@
 """Composable synchronous and asynchronous execution primitives."""
 from abc import ABC, abstractmethod
 import asyncio
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 import inspect
 from functools import partial
 from typing import Any
@@ -43,6 +43,35 @@ class Runnable(ABC):
     async def ainvoke(self, value: Any) -> Any:
         """Run a synchronous implementation in a worker thread by default."""
         return await asyncio.to_thread(self.invoke, value)
+
+    async def astream(self, value: Any) -> AsyncIterator[Any]:
+        """Yield one complete async result unless a component implements streaming."""
+        yield await self.ainvoke(value)
+
+    async def atransform(self, chunks: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        """Buffer upstream chunks before calling the component's async stream."""
+        try:
+            items = [chunk async for chunk in chunks]
+            if not items:
+                return
+            if len(items) > 1:
+                if not all(isinstance(chunk, str) for chunk in items):
+                    raise TypeError("Default async stream transform can only combine multiple string chunks")
+                value = "".join(items)
+            else:
+                value = items[0]
+            stream = self.astream(value)
+            try:
+                async for chunk in stream:
+                    yield chunk
+            finally:
+                close = getattr(stream, "aclose", None)
+                if close:
+                    await close()
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
 
     async def abatch(self, values: list[Any], *, max_concurrency: int = 5) -> list[Any]:
         """Invoke inputs concurrently, preserving input order in the results."""
@@ -145,6 +174,18 @@ class Chain(Runnable):
             value = await step.ainvoke(value)
         return value
 
+    async def astream(self, value: Any) -> AsyncIterator[Any]:
+        chunks = self.steps[0].astream(value)
+        for step in self.steps[1:]:
+            chunks = step.atransform(chunks)
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
+
 
 class RunnableParallel(Runnable):
     """Run named branches on the same input; async calls run concurrently."""
@@ -177,6 +218,15 @@ class RunnablePassthrough(Runnable):
             close = getattr(chunks, "close", None)
             if close:
                 close()
+
+    async def atransform(self, chunks: AsyncIterator[Any]) -> AsyncIterator[Any]:
+        try:
+            async for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
 
 
 class RunnableBranch(Runnable):

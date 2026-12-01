@@ -1,7 +1,7 @@
 """Parsers for text returned by models."""
 import json
 import math
-from collections.abc import Iterator, Mapping
+from collections.abc import AsyncIterator, Iterator, Mapping
 from typing import Any, get_args, get_origin
 from .core import Runnable
 
@@ -20,6 +20,15 @@ class StringOutputParser(Runnable):
             close = getattr(chunks, "close", None)
             if close:
                 close()
+
+    async def atransform(self, chunks: AsyncIterator[Any]) -> AsyncIterator[str]:
+        try:
+            async for chunk in chunks:
+                yield self.invoke(chunk)
+        finally:
+            close = getattr(chunks, "aclose", None)
+            if close:
+                await close()
 
 
 class JsonOutputParser(Runnable):

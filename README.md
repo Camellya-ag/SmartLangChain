@@ -4,7 +4,7 @@
 
 ## 已实现的组件
 
-- **Runnable / Chain**：统一同步、异步和流式调用、顺序组合 `|`、批量调用和命名分支。
+- **Runnable / Chain**：统一同步、异步和流式调用、顺序组合 `|`、批量调用和命名分支；支持自定义异步流组件的链式组合。
 - **RunnableBranch / RunnableAssign / RunnablePassthrough**：条件路由、计算并追加字典字段、原样传递数据。
 - **RunnableWithRetry**：为指定异常配置有限次数的重试和退避。
 - **RunnableWithFallbacks**：在指定异常发生时依次尝试备用组件。
@@ -47,6 +47,7 @@ python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
 python examples/async_chain.py
+python examples/async_streaming.py
 python examples/async_tool_agent.py
 python examples/tool_agent.py
 python examples/streaming.py
@@ -213,6 +214,8 @@ asyncio.run(main())
 ```
 
 默认 `ainvoke` 会将同步组件放入工作线程，避免阻塞事件循环，并非把 HTTP 客户端改为原生异步；`Chain` 按步骤顺序执行，`RunnableParallel.ainvoke` 并发执行分支，`abatch` 默认最多并发 5 项且结果保持输入顺序。失败或取消时会取消其他异步任务，但无法强行停止已在线程中运行的同步函数。并发共享的组件和状态需由调用方确保线程安全；尤其不要并发调用同一会话的记忆链。`RunnableWithMessageHistory.ainvoke` 可包装原生异步链，存储读写仍在线程中运行；在模型完成前取消不会保存该轮，但若取消时存储写入已开始，写入可能仍会完成。异步函数或带异步 `__call__` 的对象需显式使用 `AsyncRunnableLambda`，不能用同步 `invoke` 调用；如果包装的函数意外返回未等待对象，组件会抛出 `TypeError`。
+
+自定义组件可实现 `async def astream(self, value)` 逐块输出，并用 `async for` 消费链的 `astream`；离线示例见 `examples/async_streaming.py`。`StringOutputParser` 和 `RunnablePassthrough` 逐块传递，其他组件默认先缓冲全部输入，再通过 `ainvoke` 返回一个完整结果；多块输入仅支持拼接字符串，空流不会调用下游。默认异步流不会调用同步 `stream`，因此现有 HTTP 模型的 `astream` 暂时返回完整结果，并不实现网络流式输出。提前退出时应显式调用 `await stream.aclose()`（或使用 `contextlib.aclosing`）；关闭、失败和取消会向上游传递。取消无法强制停止已在线程中运行的同步工作。
 
 兼容 Chat Completions 的模型可通过同步流式接口逐段输出：
 
@@ -605,4 +608,4 @@ model = OpenAICompatibleChatModel(
 
 ## 后续方向
 
-项目将逐步探索异步流式执行、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
+项目将逐步探索原生异步模型流、数据库型向量索引和更完整的 Agent 能力；这些是规划，当前版本尚未实现。
