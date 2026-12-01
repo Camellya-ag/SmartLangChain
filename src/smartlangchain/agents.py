@@ -1,5 +1,6 @@
 """Minimal, bounded chat tool-calling loop."""
 from abc import ABC, abstractmethod
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import inspect
@@ -57,6 +58,10 @@ class ToolCallingModel(ABC):
     @abstractmethod
     def complete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
         """Generate a turn from chat messages and registered tool schemas."""
+
+    async def acomplete(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> AssistantTurn:
+        """Run synchronous models in a thread unless a model provides native async."""
+        return await asyncio.to_thread(self.complete, messages, tools)
 
 
 class OpenAICompatibleToolModel(ToolCallingModel):
@@ -138,7 +143,7 @@ class ToolAgent(Runnable):
         self.max_rounds, self.max_tool_calls, self.system_prompt = max_rounds, max_tool_calls, system_prompt
         self.tool_policy = tool_policy
 
-    def invoke(self, value: str | Mapping[str, Any]) -> str:
+    def _initial_messages(self, value: str | Mapping[str, Any]) -> list[dict[str, Any]]:
         if isinstance(value, str):
             question, history = value, []
         elif isinstance(value, Mapping):
@@ -156,42 +161,81 @@ class ToolAgent(Runnable):
             messages.append({"role": "system", "content": self.system_prompt})
         messages.extend({"role": message.role, "content": message.content} for message in history)
         messages.append({"role": "user", "content": question})
+        return messages
+
+    def _prepare_calls(self, turn: AssistantTurn, seen_ids: set[str], count: int, round_index: int):
+        if not isinstance(turn, AssistantTurn):
+            raise TypeError("ToolCallingModel must return AssistantTurn")
+        if not turn.tool_calls:
+            return []
+        if round_index == self.max_rounds - 1:
+            raise RuntimeError("Agent reached max_rounds before a final answer")
+        if count + len(turn.tool_calls) > self.max_tool_calls:
+            raise RuntimeError("Agent exceeded max_tool_calls")
+        prepared = []
+        for call in turn.tool_calls:
+            if call.id in seen_ids:
+                raise ValueError("Duplicate tool call id")
+            seen_ids.add(call.id)
+            arguments = json.loads(call.arguments, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
+            request = self.tools.prepare({"name": call.name, "arguments": arguments})
+            prepared.append((call, request))
+        return prepared
+
+    def _check_policy(self, prepared) -> None:
+        if self.tool_policy is not None:
+            requests = tuple(ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
+                             for call, request in prepared)
+            decision = self.tool_policy(requests)
+            if type(decision) is not bool:
+                if inspect.iscoroutine(decision):
+                    decision.close()
+                raise TypeError("tool_policy must return a bool")
+            if not decision:
+                raise ToolExecutionDenied("Tool execution denied by policy")
+
+    @staticmethod
+    def _append_calls(messages, turn, prepared) -> None:
+        messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
+            {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
+            for call, _ in prepared]})
+
+    @staticmethod
+    def _append_result(messages, call, result) -> None:
+        content = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, allow_nan=False)
+        messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+
+    def invoke(self, value: str | Mapping[str, Any]) -> str:
+        messages = self._initial_messages(value)
         seen_ids: set[str] = set()
         count = 0
         for round_index in range(self.max_rounds):
             turn = self.model.complete(messages, self.tools.schemas())
-            if not isinstance(turn, AssistantTurn):
-                raise TypeError("ToolCallingModel must return AssistantTurn")
-            if not turn.tool_calls:
+            prepared = self._prepare_calls(turn, seen_ids, count, round_index)
+            if not prepared:
                 return turn.content
-            if round_index == self.max_rounds - 1:
-                raise RuntimeError("Agent reached max_rounds before a final answer")
-            if count + len(turn.tool_calls) > self.max_tool_calls:
-                raise RuntimeError("Agent exceeded max_tool_calls")
-            prepared = []
-            for call in turn.tool_calls:
-                if call.id in seen_ids:
-                    raise ValueError("Duplicate tool call id")
-                seen_ids.add(call.id)
-                arguments = json.loads(call.arguments, object_pairs_hook=_unique_object, parse_constant=_invalid_constant)
-                request = self.tools.prepare({"name": call.name, "arguments": arguments})
-                prepared.append((call, request))
-            if self.tool_policy is not None:
-                requests = tuple(ToolExecutionRequest(call.id, call.name, MappingProxyType(dict(request["arguments"])))
-                                 for call, request in prepared)
-                decision = self.tool_policy(requests)
-                if type(decision) is not bool:
-                    if inspect.iscoroutine(decision):
-                        decision.close()
-                    raise TypeError("tool_policy must return a bool")
-                if not decision:
-                    raise ToolExecutionDenied("Tool execution denied by policy")
-            messages.append({"role": "assistant", "content": turn.content, "tool_calls": [
-                {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": call.arguments}}
-                for call, _ in prepared]})
+            self._check_policy(prepared)
+            self._append_calls(messages, turn, prepared)
             for call, request in prepared:
-                result = self.tools.invoke(request)
-                content = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, allow_nan=False)
-                messages.append({"role": "tool", "tool_call_id": call.id, "content": content})
+                self._append_result(messages, call, self.tools.invoke(request))
+            count += len(prepared)
+        raise RuntimeError("Agent reached max_rounds")
+
+    async def ainvoke(self, value: str | Mapping[str, Any]) -> str:
+        """Yield control between model, policy and tool calls for cancellation."""
+        messages = self._initial_messages(value)
+        seen_ids: set[str] = set()
+        count = 0
+        for round_index in range(self.max_rounds):
+            turn = await self.model.acomplete(messages, self.tools.schemas())
+            prepared = self._prepare_calls(turn, seen_ids, count, round_index)
+            if not prepared:
+                return turn.content
+            if self.tool_policy is not None:
+                await asyncio.to_thread(self._check_policy, prepared)
+            self._append_calls(messages, turn, prepared)
+            for call, request in prepared:
+                result = await asyncio.to_thread(self.tools.invoke, request)
+                self._append_result(messages, call, result)
             count += len(prepared)
         raise RuntimeError("Agent reached max_rounds")
