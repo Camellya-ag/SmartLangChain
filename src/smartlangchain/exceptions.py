@@ -7,7 +7,7 @@ class APIError(RuntimeError):
 
 
 class APIConnectionError(APIError):
-    """The API could not be reached or timed out."""
+    """The API connection failed, timed out, or was interrupted."""
 
 
 class APIHTTPError(APIError):

@@ -1,6 +1,7 @@
 """Interfaces for converting text to numeric vectors."""
 from abc import ABC, abstractmethod
 import hashlib
+import http.client
 import json
 import math
 import re
@@ -77,7 +78,7 @@ class OpenAICompatibleEmbeddings(Embeddings):
                     result = json.load(response)
             except urllib.error.HTTPError as exc:
                 raise_http_error(exc, "Embedding")
-            except (urllib.error.URLError, TimeoutError) as exc:
+            except (OSError, http.client.HTTPException) as exc:
                 raise APIConnectionError("Could not reach embedding API") from exc
             except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 raise ValueError("Invalid embedding API response") from exc

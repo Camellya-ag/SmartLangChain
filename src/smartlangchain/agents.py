@@ -1,6 +1,7 @@
 """Minimal, bounded chat tool-calling loop."""
 from abc import ABC, abstractmethod
 import asyncio
+import http.client
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import inspect
@@ -95,7 +96,7 @@ class OpenAICompatibleToolModel(ToolCallingModel):
                 data = json.load(response)
         except urllib.error.HTTPError as exc:
             raise_http_error(exc, "Model")
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise APIConnectionError("Could not reach model API") from exc
         except (json.JSONDecodeError, UnicodeDecodeError) as exc:
             raise ValueError("Invalid tool model response") from exc

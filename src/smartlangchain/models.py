@@ -1,5 +1,6 @@
 """Minimal model adapters; no SDK dependency is required."""
 import asyncio
+import http.client
 import json
 import threading
 import urllib.error
@@ -84,7 +85,7 @@ class OpenAICompatibleChatModel(Runnable):
                 result = json.load(response)
         except urllib.error.HTTPError as exc:
             raise_http_error(exc, "Model")
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise APIConnectionError("Could not reach model API") from exc
         except (json.JSONDecodeError, UnicodeDecodeError):
             raise ModelResponseError("invalid_response") from None
@@ -166,7 +167,7 @@ class OpenAICompatibleChatModel(Runnable):
                 raise ModelResponseError("incomplete_stream")
         except urllib.error.HTTPError as exc:
             raise_http_error(exc, "Model")
-        except (urllib.error.URLError, TimeoutError) as exc:
+        except (OSError, http.client.HTTPException) as exc:
             raise APIConnectionError("Could not reach model API") from exc
 
     async def astream(self, value: str | list[Message]) -> AsyncIterator[str]:

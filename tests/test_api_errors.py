@@ -1,4 +1,5 @@
 import io
+import http.client
 import json
 import unittest
 import urllib.error
@@ -42,7 +43,9 @@ class APIErrorTest(unittest.TestCase):
                  lambda: self.embedding.embed_query("q"),
                  lambda: self.tool.complete([{"role": "user", "content": "q"}], [])]
         for invoke in calls:
-            for error in (TimeoutError(), urllib.error.URLError("offline")):
+            for error in (TimeoutError(), urllib.error.URLError("offline"),
+                          ConnectionResetError("connection reset"), http.client.RemoteDisconnected("closed"),
+                          http.client.IncompleteRead(b"partial", 1)):
                 with self.subTest(invoke=invoke, error=error), patch("urllib.request.urlopen", side_effect=error):
                     with self.assertRaises(APIConnectionError):
                         invoke()
@@ -59,6 +62,28 @@ class APIErrorTest(unittest.TestCase):
             with self.assertRaises(APIAuthenticationError):
                 operation.invoke("q")
             self.assertEqual(send.call_count, 1)
+
+    def test_disconnected_response_retries_before_output_but_not_after(self):
+        operation = RunnableWithRetry(self.chat, retry_exceptions=(APIConnectionError,), max_attempts=2)
+        success = io.BytesIO(b'{"choices":[{"message":{"content":"ok"}}]}')
+        with patch("urllib.request.urlopen", side_effect=[http.client.RemoteDisconnected(), success]) as send:
+            self.assertEqual(operation.invoke("q"), "ok")
+            self.assertEqual(send.call_count, 2)
+
+        class InterruptedStream(io.BytesIO):
+            def __iter__(self):
+                yield b'data: {"choices":[{"delta":{"content":"partial"}}]}\n'
+                yield b'\n'
+                raise ConnectionResetError("connection reset")
+
+        response = InterruptedStream()
+        with patch("urllib.request.urlopen", return_value=response) as send:
+            chunks = operation.stream("q")
+            self.assertEqual(next(chunks), "partial")
+            with self.assertRaises(APIConnectionError):
+                next(chunks)
+            self.assertEqual(send.call_count, 1)
+        self.assertTrue(response.closed)
 
 
 if __name__ == "__main__":
