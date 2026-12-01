@@ -41,7 +41,7 @@ python -m pip install -e .
 python examples/basic_rag.py
 ```
 
-默认示例无需 API 密钥或网络，使用固定回复展示文档检索与链式组合。建议按以下顺序学习：
+默认示例无需 API 密钥或网络，使用固定回复展示文档检索与链式组合；即使环境变量已配置，也只在显式传入 `--real-model` 时请求模型服务。建议按以下顺序学习：
 
 | 目标 | 示例 | 核心概念 |
 | --- | --- | --- |
@@ -634,13 +634,13 @@ embeddings.embed_documents(["检索文档"])
 
 SQLite 缓存保存在指定文件中，父目录需已存在；每次操作使用独立连接，批量写入在事务中完成。它不自动淘汰条目，`clear()` 会清空该文件中所有命名空间的嵌入缓存；并发未命中仍可能重复调用模型。调用方需要管理文件权限和磁盘空间，数据库损坏或存储出错会直接抛出异常。离线示例见 `examples/sqlite_embedding_cache.py`。
 
-`examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
+`examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后显式启用真实模型：
 
 ```bash
 export SMARTLANGCHAIN_API_KEY="your-key"
 export SMARTLANGCHAIN_BASE_URL="https://your-provider.example/v1"
 export SMARTLANGCHAIN_MODEL="your-model"
-python examples/basic_rag.py
+python examples/basic_rag.py --real-model
 ```
 
 PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量。`base_url` 应指向服务的 API 前缀，适配器会追加 `/chat/completions`；文档和问题会发送至该服务。使用可信 HTTPS 端点，除本地服务外避免明文 HTTP。模型、工具模型和嵌入适配器把凭据设置为不随 Python 默认重定向处理转发的请求头；如服务重定向，应改用最终 API 地址，自定义 HTTP 处理器的行为需自行确认。不要提交密钥或 `.env` 文件。模型连接需自行提供可用服务；本项目不保证不同供应商的完整兼容性。
