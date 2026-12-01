@@ -2,11 +2,12 @@
 import math
 import re
 from collections import Counter
-from collections.abc import Callable, Hashable
+from collections.abc import Callable, Hashable, Mapping
 from copy import deepcopy
 from numbers import Real
 from .core import Runnable, _gather_strict, as_runnable
 from .documents import Document
+from ._metadata import matches_metadata, validate_where
 
 
 def _tokens(text: str) -> list[str]:
@@ -17,8 +18,9 @@ def _tokens(text: str) -> list[str]:
 class InMemoryRetriever(Runnable):
     """Offline lexical search over snapshots of the supplied documents."""
 
-    def __init__(self, documents: list[Document], k: int = 4):
+    def __init__(self, documents: list[Document], k: int = 4, *, where: Mapping[str, object] | None = None):
         self.k = k
+        self._where = validate_where(where)
         self._documents: list[Document] = []
         self._vectors: list[Counter] = []
         self.add_documents(documents)
@@ -62,6 +64,8 @@ class InMemoryRetriever(Runnable):
             return []
         ranked = []
         for index, vector in enumerate(self._vectors):
+            if not matches_metadata(self._documents[index], self._where):
+                continue
             norm = math.sqrt(sum(n * n for n in vector.values()))
             score = sum(n * vector.get(term, 0) for term, n in query.items()) / (query_norm * norm) if norm else 0
             if score > 0:
@@ -73,7 +77,8 @@ class InMemoryRetriever(Runnable):
 class BM25Retriever(InMemoryRetriever):
     """Small in-memory BM25 Okapi retriever using the built-in lexical tokenizer."""
 
-    def __init__(self, documents: list[Document], k: int = 4, *, k1: float = 1.5, b: float = 0.75):
+    def __init__(self, documents: list[Document], k: int = 4, *, k1: float = 1.5, b: float = 0.75,
+                 where: Mapping[str, object] | None = None):
         for name, value in (("k1", k1), ("b", b)):
             if isinstance(value, bool) or not isinstance(value, Real):
                 raise ValueError(f"{name} must be a finite number")
@@ -84,24 +89,28 @@ class BM25Retriever(InMemoryRetriever):
             if not math.isfinite(number) or (name == "k1" and number <= 0) or (name == "b" and not 0 <= number <= 1):
                 raise ValueError(f"invalid {name}")
             setattr(self, name, number)
-        super().__init__(documents, k)
+        super().__init__(documents, k, where=where)
 
     def invoke(self, value: str) -> list[Document]:
         if not isinstance(value, str):
             raise TypeError("BM25Retriever expects a string query")
         terms = set(_tokens(value))
-        if not terms or not self._vectors:
+        if not terms:
             return []
-        lengths = [sum(vector.values()) for vector in self._vectors]
+        candidates = [(index, vector) for index, vector in enumerate(self._vectors)
+                      if matches_metadata(self._documents[index], self._where)]
+        if not candidates:
+            return []
+        lengths = [sum(vector.values()) for _, vector in candidates]
         average_length = sum(lengths) / len(lengths)
         if not average_length:
             return []
-        count = len(self._vectors)
-        frequencies = Counter(term for vector in self._vectors for term in vector if term in terms)
+        count = len(candidates)
+        frequencies = Counter(term for _, vector in candidates for term in vector if term in terms)
         idf = {term: math.log1p((count - frequency + 0.5) / (frequency + 0.5))
                for term, frequency in frequencies.items()}
         ranked = []
-        for index, (vector, length) in enumerate(zip(self._vectors, lengths)):
+        for (index, vector), length in zip(candidates, lengths):
             norm = 1 - self.b + self.b * length / average_length
             score = 0.0
             for term, term_idf in idf.items():

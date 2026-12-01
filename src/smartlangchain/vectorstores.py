@@ -11,6 +11,7 @@ import tempfile
 from .core import Runnable
 from .documents import Document
 from .embeddings import Embeddings
+from ._metadata import matches_metadata as _matches_metadata, validate_where as _validate_where
 
 
 def _embedding_id(value: str) -> None:
@@ -64,31 +65,6 @@ def _validate_search_options(k: int, min_score: float | None) -> None:
     if min_score is not None and (isinstance(min_score, bool) or not isinstance(min_score, Real)
                                   or not -1 <= min_score <= 1):
         raise ValueError("min_score must be between -1 and 1")
-
-
-def _validate_where(where: Mapping[str, object] | None) -> dict[str, object]:
-    if where is None:
-        return {}
-    if not isinstance(where, Mapping):
-        raise TypeError("where must be a mapping")
-    result = dict(where)
-    for key, value in result.items():
-        if not isinstance(key, str) or not key:
-            raise ValueError("filter keys must be nonempty strings")
-        if value is not None and type(value) not in (str, int, float, bool):
-            raise TypeError("filter values must be JSON scalars")
-        if type(value) is float and not math.isfinite(value):
-            raise ValueError("filter floats must be finite")
-    return result
-
-
-def _matches_metadata(document: Document, where: Mapping[str, object]) -> bool:
-    if not where:
-        return True
-    if not isinstance(document.metadata, dict):
-        return False
-    return all(key in document.metadata and type(document.metadata[key]) is type(value)
-               and document.metadata[key] == value for key, value in where.items())
 
 
 def _normalized(vector: Sequence[float], dimensions: int | None = None) -> tuple[float, ...]:
