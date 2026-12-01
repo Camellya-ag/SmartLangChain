@@ -44,7 +44,7 @@ class RetrievalQAExampleTest(unittest.TestCase):
         self.assertIn("检索器如何查找文档", requests[-1][1]["messages"][0]["content"])
         self.assertIn("模拟答案 [1]", output.getvalue())
         self.assertIn("用户资料：检索器查找文档", requests[-1][1]["messages"][0]["content"])
-        self.assertIn("参考文件: guide.md", output.getvalue())
+        self.assertIn("参考文件 [1]: guide.md", output.getvalue())
         self.assertIn("参考片段: 用户资料：检索器查找文档。", output.getvalue())
 
     def test_offline_custom_documents_and_empty_search(self):
@@ -79,6 +79,42 @@ class RetrievalQAExampleTest(unittest.TestCase):
                     runpy.run_path(str(EXAMPLE), run_name="__main__")
                 self.assertIn(message, errors.getvalue())
                 send.assert_not_called()
+
+    def test_top_k_and_similarity_threshold_control_sources(self):
+        requests = []
+
+        def respond(request, timeout):
+            payload = json.loads(request.data)
+            requests.append(request.full_url)
+            if request.full_url.endswith("/embeddings"):
+                vectors = [[1.0, 0.0] if "alpha" in text else [0.0, 1.0] for text in payload["input"]]
+                data = {"data": [{"index": i, "embedding": vector} for i, vector in enumerate(vectors)]}
+            else:
+                data = {"choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": "ok"}}]}
+            return io.BytesIO(json.dumps(data).encode())
+
+        environment = {"SMARTLANGCHAIN_API_KEY": "secret", "SMARTLANGCHAIN_BASE_URL": "https://example.test/v1",
+                       "SMARTLANGCHAIN_MODEL": "chat", "SMARTLANGCHAIN_EMBEDDING_MODEL": "embed"}
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "a.txt").write_text("alpha", encoding="utf-8")
+            Path(directory, "b.txt").write_text("beta", encoding="utf-8")
+            for threshold, expected_count, expect_chat in [("-1", 2, True), ("0.7", 1, True), ("1", 0, False)]:
+                requests.clear()
+                output = io.StringIO()
+                # The query has cosine similarity 0.8 with alpha and 0.6 with beta.
+                def response_for_query(request, timeout):
+                    if request.full_url.endswith("/embeddings") and json.loads(request.data)["input"] == ["query"]:
+                        requests.append(request.full_url)
+                        return io.BytesIO(b'{"data":[{"index":0,"embedding":[0.8,0.6]}]}')
+                    return respond(request, timeout)
+                args = [str(EXAMPLE), "--real-model", "--directory", directory, "--question", "query",
+                        "--top-k", "2", "--min-score", threshold]
+                with self.subTest(threshold=threshold), patch.dict(os.environ, environment), \
+                        patch.object(sys, "argv", args), patch("urllib.request.urlopen", side_effect=response_for_query), \
+                        contextlib.redirect_stdout(output):
+                    runpy.run_path(str(EXAMPLE), run_name="__main__")
+                self.assertEqual(output.getvalue().count("参考文件 ["), expected_count)
+                self.assertEqual(any(url.endswith("/chat/completions") for url in requests), expect_chat)
 
 
 if __name__ == "__main__":

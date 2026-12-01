@@ -13,9 +13,19 @@ def main():
     parser.add_argument("--question", default="检索器如何查找文档？", help="要查询的问题")
     parser.add_argument("--directory", type=Path, default=Path(__file__).parent / "data",
                         help="包含 UTF-8 文本或 Markdown 文件的目录（默认使用示例资料）")
+    parser.add_argument("--top-k", type=int, default=1, help="最多使用的资料片段数（默认 1）")
+    parser.add_argument("--min-score", type=float, default=None,
+                        help="真实模型模式的最低余弦相似度，范围 -1 到 1（默认不过滤）")
     args = parser.parse_args()
     if not args.question.strip():
         parser.error("问题不能为空")
+    if args.top_k < 1:
+        parser.error("--top-k 必须为正整数")
+    if args.min_score is not None:
+        if not -1 <= args.min_score <= 1:
+            parser.error("--min-score 必须在 -1 到 1 之间")
+        if not args.real_model:
+            parser.error("--min-score 仅适用于 --real-model")
 
     try:
         documents = DirectoryLoader(args.directory).load()
@@ -38,16 +48,16 @@ def main():
         model = OpenAICompatibleChatModel(model=os.environ["SMARTLANGCHAIN_MODEL"], **credentials)
         store = InMemoryVectorStore(embeddings)
         store.add_documents(chunks)
-        retriever = store.as_retriever(k=1)
+        retriever = store.as_retriever(k=args.top_k, min_score=args.min_score)
     else:
-        retriever = InMemoryRetriever(chunks, k=1)
+        retriever = InMemoryRetriever(chunks, k=args.top_k)
         model = FakeChatModel("离线演示：已检索到资料，接入真实模型后可生成回答。")
 
     qa = RetrievalQA(retriever, model)
     result = qa.invoke(args.question)
     print(result["answer"])
-    for document in result["documents"]:
-        print("参考文件:", Path(document.metadata["source"]).relative_to(args.directory.resolve()))
+    for index, document in enumerate(result["documents"], start=1):
+        print(f"参考文件 [{index}]:", Path(document.metadata["source"]).relative_to(args.directory.resolve()))
         print("参考片段:", document.text.strip())
 
 
