@@ -39,3 +39,5 @@ smartLangChain 用少量 Python 标准库代码展示 LLM 应用常见组件及�
 离线示例使用 `FakeChatModel` 或自定义假模型；需要真实服务时，可配置 [models.py](src/smartlangchain/models.py) 中的兼容 Chat Completions 适配器。`HashEmbeddings` 是基于词项的离线演示，不提供语义理解；可实现 [embeddings.py](src/smartlangchain/embeddings.py) 的接口来替换它。`ToolAgent` 是有限轮次的工具循环，运行已注册的工具前可配置策略。
 
 项目旨在让流程容易阅读和替换。内存索引、简单分词和基础 Agent 均有明确限制；各组件的参数、失败行为及示例请查阅 [README](README.md)。
+
+要动手替换组件，可从 [自定义组件教程](CUSTOM_COMPONENTS.md) 开始，了解检索器如何接收问题并返回文档，再接入 `RetrievalQA`。
