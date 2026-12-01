@@ -1,0 +1,96 @@
+"""Explicit, typed function tools and dispatch without automatic model execution."""
+import inspect
+import math
+import re
+from collections.abc import Callable, Mapping
+from typing import Any, get_type_hints
+
+from .core import Runnable
+
+
+_JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
+
+
+def _matches_type(value: Any, expected: type) -> bool:
+    if expected is float:
+        return type(value) in (int, float) and (type(value) is int or math.isfinite(value))
+    return type(value) is expected
+
+
+class Tool(Runnable):
+    """Wrap a synchronous function with explicitly typed primitive arguments."""
+
+    def __init__(self, function: Callable, *, name: str | None = None, description: str | None = None):
+        if not callable(function) or inspect.iscoroutinefunction(function) or inspect.isgeneratorfunction(function):
+            raise TypeError("Tool requires a synchronous function")
+        self.name = name if name is not None else getattr(function, "__name__", "")
+        if not isinstance(self.name, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", self.name):
+            raise ValueError("Tool name must contain 1-64 ASCII letters, digits, underscores or hyphens")
+        self.description = description if description is not None else (inspect.getdoc(function) or "")
+        if not isinstance(self.description, str):
+            raise TypeError("Tool description must be a string")
+        self.function = function
+        self.signature = inspect.signature(function)
+        try:
+            annotations = get_type_hints(function)
+        except (NameError, TypeError) as exc:
+            raise ValueError("Tool annotations must resolve to supported types") from exc
+        self._types: dict[str, type] = {}
+        for parameter in self.signature.parameters.values():
+            if parameter.kind not in (inspect.Parameter.POSITIONAL_OR_KEYWORD, inspect.Parameter.KEYWORD_ONLY):
+                raise TypeError("Tool parameters must be named; positional-only and variadic parameters are unsupported")
+            annotation = annotations.get(parameter.name)
+            if annotation not in _JSON_TYPES:
+                raise TypeError(f"Parameter {parameter.name!r} needs a str, int, float, or bool annotation")
+            if parameter.default is not inspect.Parameter.empty and not _matches_type(parameter.default, annotation):
+                raise TypeError(f"Default for {parameter.name!r} does not match its annotation")
+            self._types[parameter.name] = annotation
+
+    def to_schema(self) -> dict[str, Any]:
+        """Return a fresh chat-completions-style function schema."""
+        properties = {name: {"type": _JSON_TYPES[annotation]} for name, annotation in self._types.items()}
+        required = [name for name, parameter in self.signature.parameters.items()
+                    if parameter.default is inspect.Parameter.empty]
+        return {"type": "function", "function": {"name": self.name, "description": self.description,
+                "parameters": {"type": "object", "properties": properties, "required": required,
+                               "additionalProperties": False}}}
+
+    def invoke(self, value: Mapping[str, Any]) -> Any:
+        if not isinstance(value, Mapping):
+            raise TypeError("Tool arguments must be a mapping")
+        if not all(isinstance(key, str) for key in value):
+            raise TypeError("Tool argument names must be strings")
+        arguments = dict(value)
+        bound = self.signature.bind(**arguments)
+        for name, argument in bound.arguments.items():
+            if not _matches_type(argument, self._types[name]):
+                raise TypeError(f"Argument {name!r} must be {self._types[name].__name__}")
+        return self.function(**arguments)
+
+
+class ToolRegistry(Runnable):
+    """Dispatch a named call only to tools explicitly registered by the caller."""
+
+    def __init__(self, tools: list[Tool]):
+        self._tools: dict[str, Tool] = {}
+        for tool in tools:
+            if not isinstance(tool, Tool):
+                raise TypeError("A registry only accepts Tool objects")
+            if tool.name in self._tools:
+                raise ValueError(f"Duplicate tool name: {tool.name}")
+            self._tools[tool.name] = tool
+
+    def schemas(self) -> list[dict[str, Any]]:
+        return [tool.to_schema() for tool in self._tools.values()]
+
+    def invoke(self, value: Mapping[str, Any]) -> Any:
+        if not isinstance(value, Mapping):
+            raise TypeError("Tool call must be a mapping")
+        if set(value) != {"name", "arguments"}:
+            raise ValueError("Tool call must contain exactly name and arguments")
+        name = value["name"]
+        if not isinstance(name, str):
+            raise TypeError("Tool name must be a string")
+        if name not in self._tools:
+            raise ValueError(f"Unknown tool: {name}")
+        return self._tools[name].invoke(value["arguments"])

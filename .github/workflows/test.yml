@@ -15,3 +15,4 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python examples/basic_rag.py
       - run: python examples/conversation.py
+      - run: python examples/tools.py
