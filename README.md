@@ -9,6 +9,7 @@
 - **RunnableWithRetry**：为指定异常配置有限次数的重试和退避。
 - **RunnableWithFallbacks**：在指定异常发生时依次尝试备用组件。
 - **PromptTemplate / ChatPromptTemplate / FewShotPromptTemplate**：格式化文本、聊天消息和少样本示例。
+- **SimilarityExampleSelector**：使用向量相似度为少样本提示选择相关示例。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
@@ -41,6 +42,7 @@ python examples/conversation.py
 python examples/fake_sequence.py
 python examples/few_shot.py
 python examples/few_shot_selected.py
+python examples/few_shot_similarity.py
 python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
@@ -154,6 +156,27 @@ print(prompt.invoke({"question": "什么是检索器？"}))
 ```
 
 示例模板只接收每条示例的字段；前缀和后缀使用调用时的输入字段。示例在创建时复制，每次格式化前再次复制，避免修改外部数据；`.partial()` 同样可预绑定前缀或后缀变量。也可以不传 `examples`，改用 `example_selector=` 指定接收当前输入字典并返回示例字典列表的函数或 Runnable；固定示例与选择器只能二选一。选择器收到输入副本，选出的示例也会复制，输入和示例需支持深拷贝。异步调用支持异步选择器，并按顺序渲染示例；示例数量和提示长度由调用方控制。离线示例见 `examples/few_shot.py` 和 `examples/few_shot_selected.py`。
+
+也可根据当前输入的相似度自动选择示例：
+
+```python
+from smartlangchain import FewShotPromptTemplate, HashEmbeddings, PromptTemplate, SimilarityExampleSelector
+
+selector = SimilarityExampleSelector(
+    HashEmbeddings(),
+    [{"question": "search documents", "answer": "Use a retriever."},
+     {"question": "compose functions", "answer": "Use a chain."}],
+    input_keys=("question",), k=1,
+)
+prompt = FewShotPromptTemplate(
+    PromptTemplate("Q: {question}\nA: {answer}"),
+    example_selector=selector, suffix="Q: {question}\nA:",
+)
+print(prompt.invoke({"question": "search documents"}))
+selector.add_examples([{"question": "format prompts", "answer": "Use a prompt template."}])
+```
+
+`input_keys` 指定示例和输入中用于检索的字符串字段；`k` 控制返回数量，可用 `min_score` 设置余弦相似度下限。示例及结果会深拷贝；新增批次校验或向量化失败时不会写入该批次。索引保存在内存中，嵌入模型在索引和查询时须保持一致；请避免同时读取和修改选择器。异步调用通过线程运行同步检索。`HashEmbeddings` 是离线词项演示，不提供语义理解，部分输入可能生成零向量；远程嵌入服务会收到用于检索的字段。完整离线示例见 `examples/few_shot_similarity.py`。
 
 异步链可以混合同步组件与原生 async 函数：
 

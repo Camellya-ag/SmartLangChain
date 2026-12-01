@@ -9,6 +9,7 @@ from .documents import BoundaryTextSplitter, Document, TextSplitter
 from .embedding_cache import CachedEmbeddings, InMemoryEmbeddingCache
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
 from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExample, RetrievalReport
+from .example_selectors import SimilarityExampleSelector
 from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError,
                          APIServerError, ModelResponseError)
 from .fallbacks import RunnableWithFallbacks
@@ -27,7 +28,7 @@ from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorSt
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
            "TextSplitter", "FakeChatModel", "FakeSequenceChatModel", "OpenAICompatibleChatModel",
-           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate", "FewShotPromptTemplate",
+           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate", "FewShotPromptTemplate", "SimilarityExampleSelector",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "AsyncTool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",
