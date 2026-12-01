@@ -9,7 +9,7 @@
 - **RunnableWithRetry**：为指定异常配置有限次数的重试和退避。
 - **RunnableWithFallbacks**：在指定异常发生时依次尝试备用组件。
 - **PromptTemplate / ChatPromptTemplate / FewShotPromptTemplate**：格式化文本、聊天消息和少样本示例。
-- **SimilarityExampleSelector**：使用向量相似度为少样本提示选择相关示例。
+- **SimilarityExampleSelector / MMRExampleSelector**：根据向量相似度选择少样本示例，并可兼顾示例多样性。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
@@ -177,6 +177,23 @@ selector.add_examples([{"question": "format prompts", "answer": "Use a prompt te
 ```
 
 `input_keys` 指定示例和输入中用于检索的字符串字段；`k` 控制返回数量，可用 `min_score` 设置余弦相似度下限。示例及结果会深拷贝；新增批次校验或向量化失败时不会写入该批次。索引保存在内存中，嵌入模型在索引和查询时须保持一致；请避免同时读取和修改选择器。异步调用通过线程运行同步检索。`HashEmbeddings` 是离线词项演示，不提供语义理解，部分输入可能生成零向量；远程嵌入服务会收到用于检索的字段。完整离线示例见 `examples/few_shot_similarity.py`。
+
+如果候选示例有很多近似内容，可以使用 `MMRExampleSelector` 在相关性和多样性之间取舍：
+
+```python
+from smartlangchain import HashEmbeddings, MMRExampleSelector
+
+selector = MMRExampleSelector(
+    HashEmbeddings(),
+    [{"question": "search documents", "answer": "Use a retriever."},
+     {"question": "search files", "answer": "Load and retrieve files."},
+     {"question": "compose functions", "answer": "Use a chain."}],
+    input_keys=("question",), k=2, fetch_k=3, lambda_mult=0.3,
+)
+print(selector.invoke({"question": "search documents"}))
+```
+
+该选择器也可传入 `FewShotPromptTemplate(example_selector=selector)`，并支持 `add_examples`。它先按查询相似度取得最多 `fetch_k` 个候选（必须不小于 `k`），再从中选择最多 `k` 个示例；`min_score` 在选择前过滤候选。第一条总是最相关的候选，后续选择兼顾查询相关性和与已选示例的差异：`lambda_mult` 越接近 1 越重视相关性，越接近 0 越重视多样性。它仍依赖嵌入质量，不能保证语义多样性，也不限制提示长度。
 
 异步链可以混合同步组件与原生 async 函数：
 

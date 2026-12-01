@@ -49,3 +49,15 @@ class SimilarityExampleSelector(Runnable):
     def invoke(self, value: Mapping[str, Any]) -> list[dict[str, Any]]:
         documents = self._retriever.invoke(self._text(value))
         return [deepcopy(self._examples[document.metadata["example_index"]]) for document in documents]
+
+
+class MMRExampleSelector(SimilarityExampleSelector):
+    """Select relevant examples while favoring diversity among the results."""
+
+    def __init__(self, embeddings: Embeddings, examples: list[Mapping[str, Any]], *,
+                 input_keys: tuple[str, ...], k: int = 4, fetch_k: int = 20,
+                 lambda_mult: float = 0.5, min_score: float | None = None):
+        super().__init__(embeddings, [], input_keys=input_keys, k=k, min_score=min_score)
+        self._retriever = self._store.as_mmr_retriever(
+            k=k, fetch_k=fetch_k, lambda_mult=lambda_mult, min_score=min_score)
+        self.add_examples(examples)

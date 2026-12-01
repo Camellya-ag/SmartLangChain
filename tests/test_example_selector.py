@@ -1,7 +1,7 @@
 import asyncio
 import unittest
 
-from smartlangchain import Embeddings, FewShotPromptTemplate, PromptTemplate, SimilarityExampleSelector
+from smartlangchain import Embeddings, FewShotPromptTemplate, MMRExampleSelector, PromptTemplate, SimilarityExampleSelector
 
 
 class ExampleEmbeddings(Embeddings):
@@ -51,6 +51,32 @@ class SimilarityExampleSelectorTests(unittest.TestCase):
         expected = "Q: search A: retrieve\n\nQ: chain A: compose\n\nQ: find"
         self.assertEqual(prompt.invoke({"question": "find"}), expected)
         self.assertEqual(asyncio.run(prompt.ainvoke({"question": "find"})), expected)
+
+
+class MMRExampleSelectorTests(unittest.TestCase):
+    def test_diversity_prompt_and_addition(self):
+        examples = [
+            {"question": "search", "answer": "first"},
+            {"question": "find", "answer": "similar"},
+            {"question": "chain", "answer": "different"},
+        ]
+        selector = MMRExampleSelector(ExampleEmbeddings(), examples[:2], input_keys=("question",),
+                                      k=2, fetch_k=3, lambda_mult=0.2)
+        selector.add_examples(examples[2:])
+        prompt = FewShotPromptTemplate(PromptTemplate("{answer}"), example_selector=selector)
+        self.assertEqual(prompt.invoke({"question": "search"}), "first\n\ndifferent")
+        self.assertEqual(asyncio.run(prompt.ainvoke({"question": "search"})), "first\n\ndifferent")
+
+    def test_threshold_and_options(self):
+        examples = [{"question": "search"}, {"question": "find"}, {"question": "chain"}]
+        selector = MMRExampleSelector(ExampleEmbeddings(), examples, input_keys=("question",),
+                                      k=2, fetch_k=3, lambda_mult=0, min_score=0.5)
+        self.assertEqual([item["question"] for item in selector.invoke({"question": "search"})],
+                         ["search", "find"])
+        with self.assertRaises(ValueError):
+            MMRExampleSelector(ExampleEmbeddings(), examples, input_keys=("question",), k=2, fetch_k=1)
+        with self.assertRaises(ValueError):
+            MMRExampleSelector(ExampleEmbeddings(), examples, input_keys=("question",), lambda_mult=1.1)
 
 
 if __name__ == "__main__":
