@@ -121,7 +121,17 @@ result = chain.invoke({"text": "检索已就绪"})
 print(result["name"])
 ```
 
-解析器要求完整 JSON 对象，支持 `str`、`int`、`float`、`bool` 和这些基础类型的列表（如 `list[str]`）；拒绝重复键、额外字段、类型不符和非有限数字，失败时抛出 `OutputParserError`。可选字段允许缺省，但不允许用 `null` 代替；列表可以为空，每个元素都须符合声明的类型。数值字段 `float` 同时接受 JSON 整数和浮点数，不会自动把字符串转换为数字。暂不支持嵌套对象或多层列表。流式链会先缓冲完整文本再解析；生成提示不保证模型一定遵循格式，也不验证内容真实性或业务约束。普通 `JsonOutputParser` 仍保留原有行为。
+解析器要求完整 JSON 对象，支持 `str`、`int`、`float`、`bool` 和这些基础类型的列表（如 `list[str]`）；拒绝重复键、额外字段、类型不符和非有限数字，失败时抛出 `OutputParserError`。可选字段允许缺省，但不允许用 `null` 代替；列表可以为空，每个元素都须符合声明的类型。数值字段 `float` 同时接受 JSON 整数和浮点数，不会自动把字符串转换为数字。流式链会先缓冲完整文本再解析；生成提示不保证模型一定遵循格式，也不验证内容真实性或业务约束。普通 `JsonOutputParser` 仍保留原有行为。
+
+嵌套对象可由子解析器描述，对象列表使用包含一个子解析器的列表：
+
+```python
+reference = StructuredOutputParser({"title": str, "page": int}, optional=("page",))
+parser = StructuredOutputParser({"answer": str, "references": [reference]})
+result = parser.invoke('{"answer":"示例","references":[{"title":"指南"}]}')
+```
+
+子解析器各自定义必填和可选字段，并生成嵌套 JSON Schema；多层列表目前不支持。
 
 文本和聊天模板均支持 `.partial(name=value)` 预绑定变量，返回新模板，可多次绑定不同变量；调用时仍需提供其余变量，不能覆盖已绑定值。绑定值按引用保存，包含列表等可变对象时由调用方负责避免意外修改；`MessagesPlaceholder` 也可以预绑定消息列表。
 

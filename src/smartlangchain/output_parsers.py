@@ -45,7 +45,7 @@ def _invalid_json_constant(value):
 
 
 class StructuredOutputParser(Runnable):
-    """Validate a JSON object with primitive fields or lists of primitives."""
+    """Validate JSON objects with primitive, nested object and list fields."""
 
     _TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
 
@@ -59,12 +59,16 @@ class StructuredOutputParser(Runnable):
         for name, field_type in self._fields.items():
             if any(field_type is supported for supported in self._TYPES):
                 self._field_types[name] = (False, field_type)
+            elif isinstance(field_type, StructuredOutputParser):
+                self._field_types[name] = (False, field_type)
+            elif type(field_type) is list and len(field_type) == 1 and isinstance(field_type[0], StructuredOutputParser):
+                self._field_types[name] = (True, field_type[0])
             elif get_origin(field_type) is list and len(get_args(field_type)) == 1 and any(
                 get_args(field_type)[0] is supported for supported in self._TYPES
             ):
                 self._field_types[name] = (True, get_args(field_type)[0])
             else:
-                raise TypeError("field types must be str, int, float, bool, or a list of one of these types")
+                raise TypeError("field types must be primitives, primitive lists, nested parsers or single-parser lists")
         if not isinstance(optional, tuple) or not all(isinstance(name, str) for name in optional):
             raise TypeError("optional must be a tuple of field names")
         if len(set(optional)) != len(optional) or not set(optional) <= set(self._fields):
@@ -74,7 +78,8 @@ class StructuredOutputParser(Runnable):
     def json_schema(self) -> dict[str, Any]:
         properties = {}
         for name, (is_list, field_type) in self._field_types.items():
-            schema = {"type": self._TYPES[field_type]}
+            schema = (field_type.json_schema() if isinstance(field_type, StructuredOutputParser)
+                      else {"type": self._TYPES[field_type]})
             properties[name] = {"type": "array", "items": schema} if is_list else schema
         return {"type": "object", "properties": properties,
                 "required": list(self._required), "additionalProperties": False}
@@ -90,21 +95,30 @@ class StructuredOutputParser(Runnable):
             parsed = json.loads(value, object_pairs_hook=_unique_json_object, parse_constant=_invalid_json_constant)
         except (ValueError, RecursionError):
             raise OutputParserError("Invalid JSON object") from None
+        self._validate_object(parsed)
+        return parsed
+
+    def _validate_object(self, parsed: Any) -> None:
         if not isinstance(parsed, dict):
             raise OutputParserError("Expected a JSON object")
         if not set(self._required) <= set(parsed):
             raise OutputParserError("Missing required fields")
         if not set(parsed) <= set(self._fields):
             raise OutputParserError("Unexpected fields")
-        def matches(item: Any, expected: type) -> bool:
+        def matches(item: Any, expected: Any) -> bool:
+            if isinstance(expected, StructuredOutputParser):
+                expected._validate_object(item)
+                return True
             if expected is float:
                 return type(item) in (int, float) and (type(item) is int or math.isfinite(item))
             return type(item) is expected
 
         for name, item in parsed.items():
             is_list, expected = self._field_types[name]
-            valid = (isinstance(item, list) and all(matches(element, expected) for element in item)
-                     if is_list else matches(item, expected))
+            try:
+                valid = (isinstance(item, list) and all(matches(element, expected) for element in item)
+                         if is_list else matches(item, expected))
+            except OutputParserError as exc:
+                raise OutputParserError(f"Invalid field {name!r}: {exc}") from None
             if not valid:
                 raise OutputParserError(f"Invalid type for field {name!r}")
-        return parsed

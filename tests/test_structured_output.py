@@ -81,11 +81,52 @@ class StructuredOutputTest(unittest.TestCase):
 
         self.assertEqual(list((ChunkModel() | self.parser).stream(None)), [{"name": "a", "count": 1, "ok": True}])
 
+    def test_nested_object_and_list_schemas(self):
+        reference = StructuredOutputParser({"title": str, "page": int}, optional=("page",))
+        profile = StructuredOutputParser({"name": str, "references": [reference]})
+        wrapper = [reference]
+        parser = StructuredOutputParser({"author": profile, "references": wrapper})
+        wrapper.clear()
+        value = ('{"author":{"name":"甲","references":[{"title":"指南","page":3}]},'
+                 '"references":[{"title":"教程"}]}')
+        result = parser.invoke(value)
+        self.assertEqual(result["author"]["references"][0]["page"], 3)
+        self.assertEqual(result["references"][0]["title"], "教程")
+        schema = parser.json_schema()
+        self.assertEqual(schema["properties"]["references"]["items"]["required"], ["title"])
+        self.assertFalse(schema["properties"]["author"]["additionalProperties"])
+        schema["properties"]["references"]["items"]["properties"].clear()
+        self.assertIn("title", parser.json_schema()["properties"]["references"]["items"]["properties"])
+        self.assertIn('"references"', parser.format_instructions())
+
+    def test_nested_validation_rejects_invalid_objects_without_leaking_values(self):
+        child = StructuredOutputParser({"name": str, "score": float}, optional=("score",))
+        parser = StructuredOutputParser({"primary": child, "items": [child]})
+        bad = ['{"primary":null,"items":[]}', '{"primary":{},"items":[]}',
+               '{"primary":{"name":"x","extra":"secret"},"items":[]}',
+               '{"primary":{"name":"x"},"items":[{"name":"x","score":1e999}]}',
+               '{"primary":{"name":"x"},"items":[{"name":"x","name":"secret"}]}',
+               '{"primary":{"name":"x"},"items":["secret"]}',
+               '{"primary":{"name":"x"},"items":{}}']
+        for value in bad:
+            with self.subTest(value=value), self.assertRaises(OutputParserError) as captured:
+                parser.invoke(value)
+            self.assertNotIn("secret", str(captured.exception))
+        for invalid in ([], [child, child], [str], [[child]]):
+            with self.subTest(invalid=invalid), self.assertRaises(TypeError):
+                StructuredOutputParser({"items": invalid})
+
 
 class AsyncStructuredOutputTest(unittest.IsolatedAsyncioTestCase):
     async def test_async_parser(self):
         parser = StructuredOutputParser({"ok": bool})
         self.assertEqual(await parser.ainvoke('{"ok":true}'), {"ok": True})
+
+    async def test_nested_async_and_stream(self):
+        parser = StructuredOutputParser({"items": [StructuredOutputParser({"name": str})]})
+        response = '{"items":[{"name":"x"}]}'
+        self.assertEqual(await parser.ainvoke(response), {"items": [{"name": "x"}]})
+        self.assertEqual(list((FakeChatModel(response) | parser).stream("q")), [{"items": [{"name": "x"}]}])
 
 
 if __name__ == "__main__":
