@@ -27,3 +27,11 @@ class APIRateLimitError(APIHTTPError):
 
 class APIServerError(APIHTTPError):
     """The API returned a server-side HTTP error (5xx)."""
+
+
+class ModelResponseError(ValueError):
+    """A chat model response was invalid, incomplete, or not a text answer."""
+
+    def __init__(self, reason: str):
+        self.reason = reason
+        super().__init__(f"Invalid or incomplete model response: {reason}")

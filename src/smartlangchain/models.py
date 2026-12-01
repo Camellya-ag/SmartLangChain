@@ -5,7 +5,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from ._http import json_post_request, raise_http_error
 from .core import Runnable
-from .exceptions import APIConnectionError
+from .exceptions import APIConnectionError, ModelResponseError
 from .messages import Message, normalize_messages
 
 
@@ -42,13 +42,29 @@ class OpenAICompatibleChatModel(Runnable):
             raise_http_error(exc, "Model")
         except (urllib.error.URLError, TimeoutError) as exc:
             raise APIConnectionError("Could not reach model API") from exc
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise ModelResponseError("invalid_response") from None
         try:
-            content = result["choices"][0]["message"]["content"]
-            if not isinstance(content, str):
-                raise TypeError("content must be a string")
-            return content
-        except (KeyError, IndexError, TypeError) as exc:
-            raise ValueError("Invalid model API response") from exc
+            choice = result["choices"][0]
+            if not isinstance(choice, dict) or not isinstance(choice["message"], dict):
+                raise TypeError("choice and message must be objects")
+            message = choice["message"]
+        except (KeyError, IndexError, TypeError):
+            raise ModelResponseError("invalid_response") from None
+        reason = choice.get("finish_reason")
+        if reason is not None and reason != "stop":
+            known = reason if reason in ("length", "content_filter", "tool_calls") else "unexpected_finish"
+            raise ModelResponseError(known)
+        if message.get("role") not in (None, "assistant"):
+            raise ModelResponseError("unexpected_role")
+        if message.get("refusal"):
+            raise ModelResponseError("refusal")
+        if message.get("tool_calls"):
+            raise ModelResponseError("tool_calls")
+        content = message.get("content")
+        if not isinstance(content, str):
+            raise ModelResponseError("invalid_response")
+        return content
 
     def stream(self, value: str | list[Message]) -> Iterator[str]:
         """Yield text chunks from a Chat Completions SSE response."""

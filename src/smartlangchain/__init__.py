@@ -9,7 +9,8 @@ from .documents import BoundaryTextSplitter, Document, TextSplitter
 from .embedding_cache import CachedEmbeddings, InMemoryEmbeddingCache
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
 from .evaluation import RetrievalCaseResult, RetrievalEvaluator, RetrievalExample, RetrievalReport
-from .exceptions import APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError, APIServerError
+from .exceptions import (APIAuthenticationError, APIConnectionError, APIError, APIHTTPError, APIRateLimitError,
+                         APIServerError, ModelResponseError)
 from .loaders import DirectoryLoader, DocumentLoader, TextLoader
 from .messages import Message
 from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHistory, SQLiteChatHistory
@@ -34,4 +35,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
            "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
            "RunnableAssign", "RunnablePassthrough", "OutputParserError", "StructuredOutputParser", "RunnableWithRetry",
-           "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError"]
+           "APIError", "APIHTTPError", "APIConnectionError", "APIAuthenticationError", "APIRateLimitError", "APIServerError",
+           "ModelResponseError"]
