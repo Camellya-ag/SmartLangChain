@@ -47,6 +47,7 @@ python examples/basic_rag.py
 
 想了解组件之间如何传递数据，可先阅读 [架构导读](ARCHITECTURE.md)。
 也可以跟随 [RAG 入门教程](FIRST_RAG.md)，逐步查看切分、检索和提示词的中间结果。
+完成基础链后，可通过 [Agent 入门教程](FIRST_AGENT.md) 了解模型与工具的交互过程。
 
 | 目标 | 示例 | 核心概念 |
 | --- | --- | --- |
