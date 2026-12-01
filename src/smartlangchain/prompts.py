@@ -1,8 +1,8 @@
 """Prompt formatting."""
-from collections.abc import Mapping
-from copy import copy
+from collections.abc import Callable, Mapping
+from copy import copy, deepcopy
 from typing import Any
-from .core import Runnable
+from .core import Runnable, as_runnable
 from .messages import Message, Role
 
 
@@ -37,6 +37,52 @@ class PromptTemplate(_PartialPrompt):
 
     def invoke(self, value: Mapping[str, Any]) -> str:
         return self.template.format_map(self._merge_values(value))
+
+
+class FewShotPromptTemplate(_PartialPrompt):
+    """Format fixed examples between an optional prefix and suffix."""
+
+    def __init__(self, example_prompt: Runnable | Callable, examples: list[Mapping[str, Any]], *,
+                 prefix: str = "", suffix: str = "", separator: str = "\n\n"):
+        super().__init__()
+        if not isinstance(examples, list) or not all(isinstance(example, Mapping) for example in examples):
+            raise TypeError("examples must be a list of mappings")
+        if not all(isinstance(value, str) for value in (prefix, suffix, separator)):
+            raise TypeError("prefix, suffix and separator must be strings")
+        self.example_prompt = as_runnable(example_prompt)
+        self._examples = tuple(deepcopy(dict(example)) for example in examples)
+        self.prefix, self.suffix, self.separator = prefix, suffix, separator
+
+    @staticmethod
+    def _text(value: Any) -> str:
+        if not isinstance(value, str):
+            raise TypeError("example_prompt must return a string")
+        return value
+
+    def _segments(self, value: Mapping[str, Any]) -> tuple[str | None, str | None]:
+        return (self.prefix.format_map(value) if self.prefix else None,
+                self.suffix.format_map(value) if self.suffix else None)
+
+    def _assemble(self, prefix: str | None, suffix: str | None, examples: list[str]) -> str:
+        parts = [prefix] if prefix is not None else []
+        parts.extend(examples)
+        if suffix is not None:
+            parts.append(suffix)
+        return self.separator.join(parts)
+
+    def invoke(self, value: Mapping[str, Any]) -> str:
+        value = self._merge_values(value)
+        prefix, suffix = self._segments(value)
+        rendered = [self._text(self.example_prompt.invoke(deepcopy(example))) for example in self._examples]
+        return self._assemble(prefix, suffix, rendered)
+
+    async def ainvoke(self, value: Mapping[str, Any]) -> str:
+        value = self._merge_values(value)
+        prefix, suffix = self._segments(value)
+        rendered = []
+        for example in self._examples:
+            rendered.append(self._text(await self.example_prompt.ainvoke(deepcopy(example))))
+        return self._assemble(prefix, suffix, rendered)
 
 
 class MessagesPlaceholder:

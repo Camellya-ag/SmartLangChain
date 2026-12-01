@@ -18,7 +18,7 @@ from .memory import ChatHistoryStore, InMemoryChatHistory, RunnableWithMessageHi
 from .model_options import ChatGenerationOptions
 from .models import FakeChatModel, FakeSequenceChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, OutputParserError, StringOutputParser, StructuredOutputParser
-from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
+from .prompts import ChatPromptTemplate, FewShotPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import BM25Retriever, EnsembleRetriever, InMemoryRetriever, MultiQueryRetriever, RerankingRetriever
 from .retry import RunnableWithRetry
 from .tools import AsyncTool, Tool, ToolRegistry
@@ -27,7 +27,7 @@ from .vectorstores import InMemoryVectorStore, MMRVectorStoreRetriever, VectorSt
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
            "TextSplitter", "FakeChatModel", "FakeSequenceChatModel", "OpenAICompatibleChatModel",
-           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
+           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate", "FewShotPromptTemplate",
            "MessagesPlaceholder", "Message", "InMemoryRetriever", "ChatHistoryStore",
            "InMemoryChatHistory", "SQLiteChatHistory", "RunnableWithMessageHistory", "Tool", "AsyncTool", "ToolRegistry",
            "Embeddings", "HashEmbeddings", "OpenAICompatibleEmbeddings", "InMemoryVectorStore", "VectorStoreRetriever", "MMRVectorStoreRetriever",

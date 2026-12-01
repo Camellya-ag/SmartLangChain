@@ -8,7 +8,7 @@
 - **RunnableBranch / RunnableAssign / RunnablePassthrough**：条件路由、计算并追加字典字段、原样传递数据。
 - **RunnableWithRetry**：为指定异常配置有限次数的重试和退避。
 - **RunnableWithFallbacks**：在指定异常发生时依次尝试备用组件。
-- **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
+- **PromptTemplate / ChatPromptTemplate / FewShotPromptTemplate**：格式化文本、聊天消息和少样本示例。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本、JSON 解析，以及基础字段类型的结构化输出校验。
 - **Document / TextSplitter / BoundaryTextSplitter / Retriever**：文档、固定长度或边界优先重叠切分，以及中英文词项余弦和 BM25 检索。
@@ -39,6 +39,7 @@ python -m pip install -e .
 python examples/basic_rag.py
 python examples/conversation.py
 python examples/fake_sequence.py
+python examples/few_shot.py
 python examples/tools.py
 python examples/vector_rag.py
 python examples/local_documents.py
@@ -137,6 +138,21 @@ result = parser.invoke('{"answer":"示例","references":[{"title":"指南"}]}')
 子解析器各自定义必填和可选字段，并生成嵌套 JSON Schema；多层列表目前不支持。
 
 文本和聊天模板均支持 `.partial(name=value)` 预绑定变量，返回新模板，可多次绑定不同变量；调用时仍需提供其余变量，不能覆盖已绑定值。绑定值按引用保存，包含列表等可变对象时由调用方负责避免意外修改；`MessagesPlaceholder` 也可以预绑定消息列表。
+
+`FewShotPromptTemplate` 可将固定示例放在当前问题之前：
+
+```python
+from smartlangchain import FewShotPromptTemplate, PromptTemplate
+
+prompt = FewShotPromptTemplate(
+    PromptTemplate("问题：{question}\n回答：{answer}"),
+    [{"question": "什么是链？", "answer": "多个组件的组合。"}],
+    prefix="请简短回答：", suffix="问题：{question}\n回答：",
+)
+print(prompt.invoke({"question": "什么是检索器？"}))
+```
+
+示例模板只接收每条示例的字段；前缀和后缀使用调用时的输入字段。示例在创建时复制，每次格式化前再次复制，避免修改外部数据；`.partial()` 同样可预绑定前缀或后缀变量。异步调用按顺序渲染示例；当前使用固定示例，不自动选择示例或控制提示长度。离线示例见 `examples/few_shot.py`。
 
 异步链可以混合同步组件与原生 async 函数：
 
