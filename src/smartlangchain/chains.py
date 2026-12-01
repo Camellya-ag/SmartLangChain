@@ -1,6 +1,6 @@
 """Higher-level chains built from the core components."""
 from typing import Any
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from copy import deepcopy
 
 from .core import Runnable, as_runnable
@@ -146,6 +146,26 @@ class RetrievalQA(Runnable):
         prompt = await self.prompt.ainvoke(self._prompt_input(question, documents))
         return {"answer": self._answer(await self.model.ainvoke(prompt)), "documents": documents}
 
+    async def astream_events(self, value: str) -> AsyncIterator[dict[str, Any]]:
+        """Yield sources and async answer chunks, followed by an end event on success."""
+        question = self._question(value)
+        documents = self._limit_documents(self._documents(await self.retriever.ainvoke(question)))
+        prompt_input = self._prompt_input(question, documents) if documents else None
+        yield {"type": "sources", "documents": deepcopy(documents)}
+        if not documents:
+            yield {"type": "delta", "text": self.no_documents_answer}
+        else:
+            prompt = await self.prompt.ainvoke(prompt_input)
+            chunks = self.model.astream(prompt)
+            try:
+                async for chunk in chunks:
+                    yield {"type": "delta", "text": self._answer(chunk)}
+            finally:
+                close = getattr(chunks, "aclose", None)
+                if close:
+                    await close()
+        yield {"type": "end"}
+
 
 class ConversationalRetrievalQA(Runnable):
     """Optionally rewrite follow-ups before retrieval and return the effective query."""
@@ -189,3 +209,18 @@ class ConversationalRetrievalQA(Runnable):
         if history and self.question_rewriter is not None:
             query = RetrievalQA._question(await self.question_rewriter.ainvoke({"question": question, "history": history}))
         return {**(await self.qa.ainvoke(query)), "retrieval_query": query}
+
+    async def astream_events(self, value: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
+        question, history = self._input(value)
+        query = question
+        if history and self.question_rewriter is not None:
+            query = RetrievalQA._question(await self.question_rewriter.ainvoke({"question": question, "history": history}))
+        yield {"type": "query", "text": query}
+        events = self.qa.astream_events(query)
+        try:
+            async for event in events:
+                yield event
+        finally:
+            close = getattr(events, "aclose", None)
+            if close:
+                await close()

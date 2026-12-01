@@ -52,6 +52,43 @@ def _validate_turn(user: Message, assistant: Message) -> None:
         raise ValueError("assistant must be an assistant Message")
 
 
+class _RetrievalEvents:
+    def __init__(self):
+        self.parts: list[str] = []
+        self.saw_query = self.saw_sources = self.saw_end = False
+
+    def accept(self, event: Any) -> bool:
+        if not isinstance(event, dict) or "type" not in event or self.saw_end:
+            raise ValueError("Invalid retrieval event sequence")
+        kind = event["type"]
+        if kind == "query":
+            if self.saw_query or self.saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
+                raise ValueError("Invalid retrieval query event")
+            self.saw_query = True
+        elif kind == "sources":
+            if (self.saw_sources or set(event) != {"type", "documents"} or not isinstance(event["documents"], list)
+                    or not all(isinstance(doc, Document) for doc in event["documents"])):
+                raise ValueError("Invalid retrieval sources event")
+            self.saw_sources = True
+        elif kind == "delta":
+            if not self.saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
+                raise ValueError("Invalid retrieval delta event")
+            self.parts.append(event["text"])
+        elif kind == "end":
+            if not self.saw_sources or set(event) != {"type"}:
+                raise ValueError("Invalid retrieval end event")
+            self.saw_end = True
+            return False
+        else:
+            raise ValueError("Unknown retrieval event type")
+        return True
+
+    def answer(self) -> str:
+        if not self.saw_end:
+            raise ValueError("Retrieval stream ended without an end event")
+        return "".join(self.parts)
+
+
 class InMemoryChatHistory(ChatHistoryStore):
     """Process-local history store; not persistent or safe for concurrent access."""
 
@@ -238,41 +275,16 @@ class RunnableWithMessageHistory(Runnable):
         session_id, question, chain_input = self._validate_input(value)
         self._inject_history(chain_input, self._load_history(session_id))
         events = iter(stream_events(chain_input))
-        parts: list[str] = []
-        saw_query = saw_sources = saw_end = False
+        validator = _RetrievalEvents()
         try:
             for event in events:
-                if not isinstance(event, dict) or "type" not in event or saw_end:
-                    raise ValueError("Invalid retrieval event sequence")
-                kind = event["type"]
-                if kind == "query":
-                    if saw_query or saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
-                        raise ValueError("Invalid retrieval query event")
-                    saw_query = True
-                elif kind == "sources":
-                    if (saw_sources or set(event) != {"type", "documents"} or not isinstance(event["documents"], list)
-                            or not all(isinstance(doc, Document) for doc in event["documents"])):
-                        raise ValueError("Invalid retrieval sources event")
-                    saw_sources = True
-                elif kind == "delta":
-                    if not saw_sources or set(event) != {"type", "text"} or not isinstance(event["text"], str):
-                        raise ValueError("Invalid retrieval delta event")
-                    parts.append(event["text"])
-                elif kind == "end":
-                    if not saw_sources or set(event) != {"type"}:
-                        raise ValueError("Invalid retrieval end event")
-                    saw_end = True
-                    continue
-                else:
-                    raise ValueError("Unknown retrieval event type")
-                yield event
+                if validator.accept(event):
+                    yield event
         finally:
             close = getattr(events, "close", None)
             if close:
                 close()
-        if not saw_end:
-            raise ValueError("Retrieval stream ended without an end event")
-        self.store.append_turn(session_id, *self._turn(question, "".join(parts)))
+        self.store.append_turn(session_id, *self._turn(question, validator.answer()))
         yield {"type": "end"}
 
     async def ainvoke(self, value: Mapping[str, Any]) -> Any:
@@ -305,3 +317,27 @@ class RunnableWithMessageHistory(Runnable):
                 await close()
         user, assistant = self._turn(question, "".join(parts))
         await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
+
+    async def astream_events(self, value: Mapping[str, Any]) -> AsyncIterator[dict[str, Any]]:
+        """Forward async retrieval events and emit end after the turn is stored."""
+        if self.output_key != "answer":
+            raise ValueError("astream_events requires output_key='answer'")
+        stream_events = getattr(self.runnable, "astream_events", None)
+        if not callable(stream_events):
+            raise TypeError("wrapped runnable does not support astream_events")
+        session_id, question, chain_input = self._validate_input(value)
+        history = await asyncio.to_thread(self._load_history, session_id)
+        self._inject_history(chain_input, history)
+        events = stream_events(chain_input)
+        validator = _RetrievalEvents()
+        try:
+            async for event in events:
+                if validator.accept(event):
+                    yield event
+        finally:
+            close = getattr(events, "aclose", None)
+            if close:
+                await close()
+        user, assistant = self._turn(question, validator.answer())
+        await asyncio.to_thread(self.store.append_turn, session_id, user, assistant)
+        yield {"type": "end"}

@@ -48,6 +48,7 @@ python examples/vector_rag.py
 python examples/local_documents.py
 python examples/async_chain.py
 python examples/async_streaming.py
+python examples/async_streaming_rag.py
 python examples/async_tool_agent.py
 python examples/tool_agent.py
 python examples/streaming.py
@@ -436,7 +437,7 @@ for document in result["documents"]:
 
 可选的 `max_context_chars` 限制参考资料的字符数，包含编号和文档间的换行；按检索顺序保留文档，必要时截断最后一篇，返回的来源包含实际使用的片段。启用时跳过空白文档；如果某篇文档能放入的前缀只有空白，也会跳过并尝试后续文档。若没有非空白资料能放入预算则返回固定提示。该限制不包含问题或提示模板，也不是 token 限制；默认不设上限。同样适用于异步、流式和多轮检索问答。
 
-使用 `qa.stream_events(question)` 可同步接收 `sources`（文档列表）、若干 `delta`（文本分块）以及最后的 `end` 事件；没有检索结果时同样返回空来源和固定提示。调用方应完整消费或显式关闭迭代器，只有收到 `end` 才表示流程正常完成，出错时之前显示的文本可能不完整。来源文档可能包含本地路径等敏感元数据，应按需脱敏。该接口目前不支持异步流；原有 `qa.stream` 保持单次返回完整结果的行为。离线示例见 `examples/streaming_rag.py`。
+使用 `qa.stream_events(question)` 或 `qa.astream_events(question)` 可分别同步或异步接收 `sources`（文档列表）、若干 `delta`（文本分块）以及最后的 `end` 事件；没有检索结果时同样返回空来源和固定提示。调用方应完整消费或显式关闭迭代器，只有收到 `end` 才表示流程正常完成，出错时之前显示的文本可能不完整。来源文档可能包含本地路径等敏感元数据，应按需脱敏。原有 `qa.stream` 和 `qa.astream` 保持单次返回完整结果的行为；异步事件流的分块取决于模型的 `astream` 实现。离线示例见 `examples/streaming_rag.py` 和 `examples/async_streaming_rag.py`。
 
 需要处理多轮追问时，可以让改写组件利用历史生成独立的检索问题，并通过记忆包装器保存回答：
 
@@ -454,7 +455,7 @@ print(second["retrieval_query"], second["answer"], second["documents"])
 
 改写器接收 `question` 和 `history`（用户与助手消息列表），仅在历史非空时调用，返回非空字符串；未配置时直接检索原问题。改写后的问题同时用于检索和回答，结果包含 `retrieval_query`、`answer` 和 `documents`。记忆只存原问题与回答，不保存检索文档；改写错误会影响检索质量。示例见 `examples/conversational_rag.py`。
 
-多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py`。
+多轮问答也可调用 `conversation.stream_events({"session_id": "alice", "question": "它有什么作用？"})` 或对应的异步 `conversation.astream_events(...)`。它先返回 `query`（实际检索问题），再返回 `sources` 和 `delta`，仅在上游流完整结束、回答成功写入历史后返回 `end`。提前关闭、上游错误或存储失败时不会返回 `end`；存储失败可能发生在文本已经显示之后，异步存储写入开始后取消也可能仍会完成。需以 `output_key="answer"` 构造记忆包装器，并完整遍历或关闭迭代器；只保存原问题和最终回答，来源不会存入历史。完整离线示例见 `examples/conversational_streaming_rag.py` 和 `examples/async_streaming_rag.py`。
 
 `HashEmbeddings` 是无需模型的确定性词项哈希，存在哈希碰撞，不具备语义理解；真实语义检索可通过实现 `Embeddings` 的 `embed_documents` 和 `embed_query` 接入自己的模型或服务。两者必须返回同维度的有限非零向量；空文本或只有不受支持字符的输入可能得到零向量而报错。向量索引在内存中使用精确余弦检索；`min_score` 的范围是 -1 到 1，不指定时负相似度结果也可能返回。添加失败不会写入部分文档，索引保存文档副本。
 
