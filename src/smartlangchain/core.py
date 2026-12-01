@@ -139,3 +139,90 @@ class RunnableParallel(Runnable):
         names = list(self.branches)
         results = await _gather_strict([self.branches[name].ainvoke(value) for name in names])
         return dict(zip(names, results))
+
+
+class RunnablePassthrough(Runnable):
+    """Return the input unchanged; pass streaming chunks through individually."""
+
+    def invoke(self, value: Any) -> Any:
+        return value
+
+    async def ainvoke(self, value: Any) -> Any:
+        return value
+
+    def transform(self, chunks: Iterator[Any]) -> Iterator[Any]:
+        try:
+            for chunk in chunks:
+                yield chunk
+        finally:
+            close = getattr(chunks, "close", None)
+            if close:
+                close()
+
+
+class RunnableBranch(Runnable):
+    """Choose the first matching condition or a required default runnable."""
+
+    def __init__(self, branches: list[tuple[Runnable | Callable, Runnable | Callable]], *,
+                 default: Runnable | Callable):
+        if not isinstance(branches, list) or not branches:
+            raise ValueError("branches must be a nonempty list of condition/runnable pairs")
+        prepared = []
+        for branch in branches:
+            if not isinstance(branch, tuple) or len(branch) != 2:
+                raise TypeError("each branch must be a (condition, runnable) tuple")
+            prepared.append((as_runnable(branch[0]), as_runnable(branch[1])))
+        self.branches, self.default = tuple(prepared), as_runnable(default)
+
+    @staticmethod
+    def _condition(value: Any) -> bool:
+        if type(value) is not bool:
+            raise TypeError("branch conditions must return a bool")
+        return value
+
+    def _select(self, value: Any) -> Runnable:
+        for condition, branch in self.branches:
+            if self._condition(condition.invoke(value)):
+                return branch
+        return self.default
+
+    def invoke(self, value: Any) -> Any:
+        return self._select(value).invoke(value)
+
+    def stream(self, value: Any) -> Iterator[Any]:
+        yield from self._select(value).stream(value)
+
+    async def ainvoke(self, value: Any) -> Any:
+        for condition, branch in self.branches:
+            if self._condition(await condition.ainvoke(value)):
+                return await branch.ainvoke(value)
+        return await self.default.ainvoke(value)
+
+
+class RunnableAssign(Runnable):
+    """Add computed fields to a mapping without overwriting existing keys."""
+
+    def __init__(self, fields: Mapping[str, Runnable | Callable]):
+        if not isinstance(fields, Mapping) or not fields:
+            raise ValueError("fields must be a nonempty mapping")
+        if any(not isinstance(name, str) or not name for name in fields):
+            raise ValueError("field names must be nonempty strings")
+        self.parallel = RunnableParallel(fields)
+
+    def _input(self, value: Any) -> dict:
+        if not isinstance(value, Mapping):
+            raise TypeError("RunnableAssign expects a mapping")
+        original = dict(value)
+        if set(original) & set(self.parallel.branches):
+            raise ValueError("assigned fields must not overwrite existing keys")
+        return original
+
+    def invoke(self, value: Any) -> dict:
+        original = self._input(value)
+        additions = self.parallel.invoke(original)
+        return {**original, **additions}
+
+    async def ainvoke(self, value: Any) -> dict:
+        original = self._input(value)
+        additions = await self.parallel.ainvoke(original)
+        return {**original, **additions}

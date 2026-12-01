@@ -5,6 +5,7 @@
 ## 已实现的组件
 
 - **Runnable / Chain**：统一同步、异步和流式调用、顺序组合 `|`、批量调用和命名分支。
+- **RunnableBranch / RunnableAssign / RunnablePassthrough**：条件路由、计算并追加字典字段、原样传递数据。
 - **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
 - **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
@@ -45,6 +46,7 @@ python examples/conversational_rag.py
 python examples/hybrid_retrieval.py
 python examples/evaluate_retrieval.py
 python examples/embedding_cache.py
+python examples/routing.py
 python -m unittest discover -s tests -v
 ```
 
@@ -56,6 +58,19 @@ from smartlangchain import FakeChatModel, PromptTemplate, StringOutputParser
 chain = PromptTemplate("用一句话解释{topic}") | FakeChatModel("链把多个步骤组合起来。") | StringOutputParser()
 print(chain.invoke({"topic": "链"}))
 ```
+
+条件分支和字段赋值可以按输入选择处理流程：
+
+```python
+from smartlangchain import RunnableAssign, RunnableBranch
+
+route = RunnableBranch([(lambda x: "检索" in x["question"], lambda _: "检索流程")],
+                       default=lambda _: "普通流程")
+pipeline = RunnableAssign({"route": route})
+print(pipeline.invoke({"question": "如何检索文档？"}))
+```
+
+分支按顺序检查并执行第一个为 `True` 的条件，否则执行默认分支；条件必须返回布尔值。赋值组件保留原字段，拒绝覆盖已有键；各计算函数应将输入视为只读。同步字段计算依次执行，异步字段计算并发执行；计算失败不会返回结果，但已发生的函数副作用不会回滚。`RunnablePassthrough` 原样传递数据，也可在流式链中逐块透传。
 
 异步链可以混合同步组件与原生 async 函数：
 

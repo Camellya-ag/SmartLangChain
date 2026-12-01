@@ -3,7 +3,8 @@
 from .agents import (AssistantTurn, OpenAICompatibleToolModel, ToolAgent, ToolCall, ToolCallingModel,
                      ToolExecutionDenied, ToolExecutionRequest)
 from .chains import ConversationalRetrievalQA, RetrievalQA
-from .core import AsyncRunnableLambda, Chain, Runnable, RunnableLambda, RunnableParallel
+from .core import (AsyncRunnableLambda, Chain, Runnable, RunnableAssign, RunnableBranch, RunnableLambda,
+                   RunnableParallel, RunnablePassthrough)
 from .documents import BoundaryTextSplitter, Document, TextSplitter
 from .embedding_cache import CachedEmbeddings, InMemoryEmbeddingCache
 from .embeddings import Embeddings, HashEmbeddings, OpenAICompatibleEmbeddings
@@ -29,4 +30,5 @@ __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document"
            "ToolCall", "ToolCallingModel", "OpenAICompatibleToolModel", "ToolAgent", "ToolExecutionDenied",
            "ToolExecutionRequest", "TraceEvent", "TracedRunnable", "RetrievalQA", "ConversationalRetrievalQA",
            "EnsembleRetriever", "RetrievalExample", "RetrievalCaseResult", "RetrievalReport", "RetrievalEvaluator",
-           "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings"]
+           "BoundaryTextSplitter", "InMemoryEmbeddingCache", "CachedEmbeddings", "RunnableBranch",
+           "RunnableAssign", "RunnablePassthrough"]

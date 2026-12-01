@@ -28,3 +28,4 @@ jobs:
       - run: python examples/hybrid_retrieval.py
       - run: python examples/evaluate_retrieval.py
       - run: python examples/embedding_cache.py
+      - run: python examples/routing.py
