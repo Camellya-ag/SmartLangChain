@@ -2,11 +2,13 @@
 
 from .core import Chain, Runnable, RunnableLambda, RunnableParallel
 from .documents import Document, TextSplitter
+from .messages import Message
 from .models import FakeChatModel, OpenAICompatibleChatModel
 from .output_parsers import JsonOutputParser, StringOutputParser
-from .prompts import PromptTemplate
+from .prompts import ChatPromptTemplate, MessagesPlaceholder, PromptTemplate
 from .retrievers import InMemoryRetriever
 
 __all__ = ["Chain", "Runnable", "RunnableLambda", "RunnableParallel", "Document",
            "TextSplitter", "FakeChatModel", "OpenAICompatibleChatModel",
-           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "InMemoryRetriever"]
+           "JsonOutputParser", "StringOutputParser", "PromptTemplate", "ChatPromptTemplate",
+           "MessagesPlaceholder", "Message", "InMemoryRetriever"]

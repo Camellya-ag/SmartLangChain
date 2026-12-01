@@ -4,13 +4,15 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from .core import Runnable
+from .messages import Message, normalize_messages
 
 
 class FakeChatModel(Runnable):
-    def __init__(self, response: str | Callable[[str], str]):
+    def __init__(self, response: str | Callable[[str | list[Message]], str]):
         self.response = response
 
-    def invoke(self, value: str) -> str:
+    def invoke(self, value: str | list[Message]) -> str:
+        normalize_messages(value)
         return self.response(value) if callable(self.response) else self.response
 
 
@@ -25,10 +27,11 @@ class OpenAICompatibleChatModel(Runnable):
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.timeout = timeout
 
-    def invoke(self, value: str) -> str:
-        if not isinstance(value, str):
-            raise TypeError("Model input must be a string")
-        data = json.dumps({"model": self.model, "messages": [{"role": "user", "content": value}]}).encode("utf-8")
+    def invoke(self, value: str | list[Message]) -> str:
+        messages = normalize_messages(value)
+        data = json.dumps({"model": self.model, "messages": [
+            {"role": message.role, "content": message.content} for message in messages
+        ]}).encode("utf-8")
         request = urllib.request.Request(self.url, data=data, headers={
             "Authorization": "Bearer " + self.api_key, "Content-Type": "application/json"}, method="POST")
         try:

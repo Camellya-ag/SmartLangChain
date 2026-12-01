@@ -5,8 +5,8 @@
 ## 已实现的组件
 
 - **Runnable / Chain**：统一 `invoke`、顺序组合 `|`、批量调用和命名分支。
-- **PromptTemplate**：从字典格式化提示词。
-- **Chat Model**：离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
+- **PromptTemplate / ChatPromptTemplate**：从字典格式化文本或带角色的聊天消息，支持插入已有历史。
+- **Message / Chat Model**：统一的系统、用户和助手文本消息；离线测试模型和兼容 Chat Completions 的 HTTP 模型适配器。
 - **Output Parser**：文本与 JSON 解析。
 - **Document / TextSplitter / Retriever**：文档、重叠切分和中英文词项余弦检索。
 
@@ -33,6 +33,27 @@ chain = PromptTemplate("用一句话解释{topic}") | FakeChatModel("链把多�
 print(chain.invoke({"topic": "链"}))
 ```
 
+聊天提示可以显式传入历史，模型也仍然接受普通字符串：
+
+```python
+from smartlangchain import ChatPromptTemplate, FakeChatModel, Message, MessagesPlaceholder
+
+prompt = ChatPromptTemplate([
+    ("system", "你是一名{role}"),
+    MessagesPlaceholder("history"),
+    ("user", "{question}"),
+])
+chain = prompt | FakeChatModel("链将组件连接起来。")
+answer = chain.invoke({
+    "role": "编程助手",
+    "history": [Message("user", "你好"), Message("assistant", "你好！")],
+    "question": "什么是链？",
+})
+print(answer)
+```
+
+历史由调用方管理；模板不会自动存储、裁剪或更新历史。模型返回文本而非 `Message`，需要保存回复时可手动创建 `Message("assistant", answer)`。
+
 `examples/basic_rag.py` 展示切分、检索、组合提示和模型调用。默认假模型不会生成真正的回答，但可离线验证流程。若使用兼容服务，在可信环境配置环境变量后运行同一示例：
 
 ```bash
@@ -47,3 +68,7 @@ PowerShell 使用 `$env:SMARTLANGCHAIN_API_KEY="your-key"` 等语法设置变量
 ## 开发和贡献
 
 欢迎通过 Issue 讨论设计或提交 Pull Request。请先运行上述测试，补充必要测试并保持示例和文档一致。具体许可见 [LICENSE](LICENSE)。
+
+## 后续方向
+
+项目将逐步探索会话记忆、异步与流式执行、可扩展检索、工具调用和 Agent；这些是规划，当前版本尚未实现。
