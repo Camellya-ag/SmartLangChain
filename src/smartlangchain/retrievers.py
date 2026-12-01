@@ -15,26 +15,59 @@ def _tokens(text: str) -> list[str]:
 
 
 class InMemoryRetriever(Runnable):
+    """Offline lexical search over snapshots of the supplied documents."""
+
     def __init__(self, documents: list[Document], k: int = 4):
-        if k <= 0:
-            raise ValueError("k must be positive")
-        self.documents = list(documents)
         self.k = k
-        self.vectors = [Counter(_tokens(doc.text)) for doc in self.documents]
+        self._documents: list[Document] = []
+        self._vectors: list[Counter] = []
+        self.add_documents(documents)
+
+    @property
+    def k(self) -> int:
+        return self._k
+
+    @k.setter
+    def k(self, value: int) -> None:
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ValueError("k must be a positive integer")
+        self._k = value
+
+    @property
+    def documents(self) -> list[Document]:
+        """Return a snapshot; use add_documents to update the index."""
+        return deepcopy(self._documents)
+
+    @property
+    def vectors(self) -> list[Counter]:
+        return deepcopy(self._vectors)
+
+    def add_documents(self, documents: list[Document]) -> None:
+        """Index a batch only after all inputs have been validated and copied."""
+        if not isinstance(documents, list) or not all(isinstance(document, Document) for document in documents):
+            raise TypeError("documents must be a list of Document objects")
+        snapshots = deepcopy(documents)
+        if not all(isinstance(document.text, str) for document in snapshots):
+            raise TypeError("Document text must be a string")
+        vectors = [Counter(_tokens(document.text)) for document in snapshots]
+        self._documents.extend(snapshots)
+        self._vectors.extend(vectors)
 
     def invoke(self, value: str) -> list[Document]:
+        if not isinstance(value, str):
+            raise TypeError("InMemoryRetriever expects a string query")
         query = Counter(_tokens(value))
         query_norm = math.sqrt(sum(n * n for n in query.values()))
         if not query_norm:
             return []
         ranked = []
-        for index, vector in enumerate(self.vectors):
+        for index, vector in enumerate(self._vectors):
             norm = math.sqrt(sum(n * n for n in vector.values()))
             score = sum(n * vector.get(term, 0) for term, n in query.items()) / (query_norm * norm) if norm else 0
             if score > 0:
                 ranked.append((score, index))
         ranked.sort(key=lambda item: (-item[0], item[1]))
-        return [self.documents[index] for _, index in ranked[:self.k]]
+        return [deepcopy(self._documents[index]) for _, index in ranked[:self.k]]
 
 
 def _default_document_key(document: Document) -> Hashable:
