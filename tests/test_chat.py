@@ -1,10 +1,11 @@
 import io
 import json
+import inspect
 import unittest
 from unittest.mock import patch
 
-from smartlangchain import (ChatPromptTemplate, FakeChatModel, Message, MessagesPlaceholder,
-                            OpenAICompatibleChatModel, StringOutputParser)
+from smartlangchain import (ChatPromptTemplate, FakeChatModel, InMemoryChatHistory, Message, MessagesPlaceholder,
+                            OpenAICompatibleChatModel, RunnableWithMessageHistory, StringOutputParser)
 
 
 class ChatTest(unittest.TestCase):
@@ -47,6 +48,40 @@ class ChatTest(unittest.TestCase):
             with self.assertRaises(TypeError):
                 model.invoke([{"role": "user", "content": "hello"}])
             send.assert_not_called()
+
+    def test_fake_model_rejects_invalid_responses_and_preserves_history(self):
+        for value in (None, 1, ["answer"]):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                FakeChatModel(value)
+        with self.assertRaises(TypeError):
+            FakeChatModel(lambda _: 123).invoke("q")
+        with self.assertRaises(TypeError):
+            list(FakeChatModel(lambda _: None).stream("q"))
+        self.assertEqual(FakeChatModel("").invoke("q"), "")
+        history = InMemoryChatHistory()
+        prompt = ChatPromptTemplate([MessagesPlaceholder("history"), ("user", "{question}")])
+        conversation = RunnableWithMessageHistory(prompt | FakeChatModel(lambda _: 1), history)
+        with self.assertRaises(TypeError):
+            conversation.invoke({"session_id": "a", "question": "q"})
+        self.assertEqual(history.get_messages("a"), [])
+
+    def test_fake_model_rejects_async_callbacks_and_closes_accidental_coroutines(self):
+        async def response(value):
+            return "answer"
+        class AsyncResponse:
+            async def __call__(self, value):
+                return "answer"
+        for callback in (response, AsyncResponse()):
+            with self.subTest(callback=callback), self.assertRaises(TypeError):
+                FakeChatModel(callback)
+        created = []
+        def mistaken(value):
+            coroutine = response(value)
+            created.append(coroutine)
+            return coroutine
+        with self.assertRaises(TypeError):
+            FakeChatModel(mistaken).invoke("q")
+        self.assertEqual(inspect.getcoroutinestate(created[0]), inspect.CORO_CLOSED)
 
 
 if __name__ == "__main__":

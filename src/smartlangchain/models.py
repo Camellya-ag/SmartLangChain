@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from ._http import json_post_request, raise_http_error
-from .core import Runnable
+from .core import Runnable, _completed_result, _is_async_callable
 from .exceptions import APIConnectionError, ModelResponseError
 from .messages import Message, normalize_messages
 from .model_options import ChatGenerationOptions
@@ -12,11 +12,18 @@ from .model_options import ChatGenerationOptions
 
 class FakeChatModel(Runnable):
     def __init__(self, response: str | Callable[[str | list[Message]], str]):
+        if not isinstance(response, str) and not callable(response):
+            raise TypeError("FakeChatModel response must be a string or callable")
+        if callable(response) and _is_async_callable(response):
+            raise TypeError("FakeChatModel requires a synchronous response callable")
         self.response = response
 
     def invoke(self, value: str | list[Message]) -> str:
         normalize_messages(value)
-        return self.response(value) if callable(self.response) else self.response
+        result = _completed_result(self.response(value)) if callable(self.response) else self.response
+        if not isinstance(result, str):
+            raise TypeError("FakeChatModel response callable must return a string")
+        return result
 
 
 class OpenAICompatibleChatModel(Runnable):

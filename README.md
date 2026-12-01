@@ -76,6 +76,8 @@ chain = PromptTemplate("用一句话解释{topic}") | FakeChatModel("链把多�
 print(chain.invoke({"topic": "链"}))
 ```
 
+`FakeChatModel` 用于离线演示，可接收固定字符串或返回字符串的同步函数；它校验输入消息和输出类型，不会调用真实模型。原生异步函数可通过 `AsyncRunnableLambda` 接入链。
+
 条件分支和字段赋值可以按输入选择处理流程：
 
 ```python
